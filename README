@@ -22,3 +22,13 @@ O PriceScout é uma solução completa para monitoramento e análise de preços 
     Análise de Dados: Pandas, NumPy e Plotly
 
     Interface: Bootstrap 5
+
+▶️ Como usar
+
+    pip install -r requirements.txt
+    python manage.py migrate
+    python manage.py buscar_precos "rtx 4060"
+    python manage.py buscar_precos "rtx 4060" --loja KB TB
+
+    Lojas: ML (Mercado Livre), KB (KaBuM) e TB (Terabyte). É preciso ter o Firefox instalado.
+    Para ver os preços gravados, crie um usuário com "python manage.py createsuperuser", rode "python manage.py runserver" e abra /admin.

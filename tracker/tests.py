@@ -1,9 +1,15 @@
+from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.contrib import admin
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase
 from selenium.common.exceptions import NoSuchElementException
 
 from scraper import HardwareScraper
+from tracker.models import Produto
 
 
 class ElementoFalso:
@@ -99,3 +105,68 @@ class TerabyteTests(SimpleTestCase):
         produtos = criar_scraper(pagina).scraping_terabyte('rtx 4060')
 
         self.assertEqual([p['preco_original'] for p in produtos], [1800.0])
+
+
+def resultado(loja, preco=1800.0):
+    """Um item no formato devolvido por processar_resultados."""
+    return {
+        'nome': f'RTX 4060 {loja}', 'preco_original': 2000.0, 'preco_atual': preco,
+        'loja': loja, 'link': f'https://exemplo/{loja}', 'imagem': None,
+        'relevancia': 6, 'score': 12.5,
+    }
+
+
+class BuscarPrecosTests(TestCase):
+    def setUp(self):
+        # O scraper real abre o Firefox e acessa as lojas.
+        patcher = patch('scraper.HardwareScraper', autospec=True)
+        self.scraper = patcher.start().return_value
+        self.addCleanup(patcher.stop)
+        self.scraper.scraping_mercadolivre.return_value = [resultado('ML')]
+        self.scraper.scraping_kabum.return_value = [resultado('KB', 1799.9)]
+        self.scraper.scraping_terabyte.return_value = [resultado('TB')]
+
+    def rodar(self, *args):
+        self.stderr = StringIO()
+        call_command('buscar_precos', *args, stdout=StringIO(), stderr=self.stderr)
+
+    def test_grava_resultados_de_todas_as_lojas(self):
+        self.rodar('rtx 4060')
+
+        self.assertEqual(Produto.objects.count(), 3)
+        produto = Produto.objects.get(loja='KB')
+        self.assertEqual(produto.nome, 'RTX 4060 KB')
+        self.assertEqual(produto.preco_atual, Decimal('1799.90'))
+        self.assertEqual(produto.preco_original, Decimal('2000.00'))
+        self.assertEqual(produto.link, 'https://exemplo/KB')
+        self.assertEqual(produto.score, 12.5)
+
+    def test_nova_busca_preserva_historico(self):
+        self.rodar('rtx 4060')
+        self.rodar('rtx 4060')
+
+        self.assertEqual(Produto.objects.filter(loja='KB').count(), 2)
+
+    def test_busca_so_nas_lojas_escolhidas(self):
+        self.rodar('rtx 4060', '--loja', 'KB', 'TB')
+
+        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'KB', 'TB'})
+
+    def test_falha_em_uma_loja_nao_perde_as_outras(self):
+        self.scraper.scraping_kabum.side_effect = RuntimeError('tempo esgotado')
+
+        self.rodar('rtx 4060')
+
+        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB'})
+        self.assertIn('KaBuM', self.stderr.getvalue())
+
+    def test_erro_quando_todas_as_lojas_falham(self):
+        self.scraper.scraping_kabum.side_effect = RuntimeError('tempo esgotado')
+
+        with self.assertRaises(CommandError):
+            self.rodar('rtx 4060', '--loja', 'KB')
+
+
+class AdminTests(SimpleTestCase):
+    def test_produto_aparece_no_admin(self):
+        self.assertTrue(admin.site.is_registered(Produto))
