@@ -54,6 +54,8 @@ class HardwareScraper:
                 apenas_numeros = apenas_numeros.replace('.', '').replace(',', '.')
             elif ',' in apenas_numeros:
                 apenas_numeros = apenas_numeros.replace(',', '.')
+            elif re.fullmatch(r'\d{1,3}(\.\d{3})+', apenas_numeros):
+                apenas_numeros = apenas_numeros.replace('.', '')
                 
             return float(apenas_numeros)
         except:
@@ -137,10 +139,10 @@ class HardwareScraper:
                         texto = label.get_attribute("aria-label") or ""
                         valor = 0.0
                         
-                        match = re.search(r'(\d+)\s*reais(?:\s*com\s*(\d+))?', texto)
+                        match = re.search(r'([\d.]+)\s*reais(?:\s*com\s*(\d+))?', texto)
                         if match:
-                            reais = match.group(1)
-                            centavos = match.group(2) if match.group(2) else "00"
+                            reais = match.group(1).replace('.', '')
+                            centavos = (match.group(2) or "0").zfill(2)
                             valor = float(f"{reais}.{centavos}")
                         
                         if valor > 0:
@@ -241,8 +243,9 @@ class HardwareScraper:
                     nome = anuncio.find_element(By.CLASS_NAME, "product-item__name").text
 
                     preco_atual = self._limpar_preco(anuncio.find_element(By.CLASS_NAME, "product-item__new-price").text)
-                    tags_old = anuncio.find_element(By.CLASS_NAME, "product-item__old-price").text.strip()
-                    preco_original = self._limpar_preco(tags_old) if tags_old else preco_atual
+                    tags_old = anuncio.find_elements(By.CLASS_NAME, "product-item__old-price")
+                    texto_old = tags_old[0].text.strip() if tags_old else ""
+                    preco_original = self._limpar_preco(texto_old) if texto_old else preco_atual
 
                     if preco_atual > 0:
                         resultados.append({
