@@ -15,7 +15,7 @@ import json
 import time
 import re
 
-from impostos import com_imposto, cotacao_dolar
+from impostos import ICMS_MERCADO_LIVRE, com_imposto, cotacao_dolar
 
 class Produto(TypedDict):
     nome: str
@@ -174,6 +174,14 @@ class HardwareScraper:
             
             anuncios = driver.find_elements(By.CLASS_NAME, "ui-search-result__wrapper")
 
+            # Só consulta o dólar se houver anúncio internacional, marcado com "cbt".
+            dolar = None
+            if driver.find_elements(By.CLASS_NAME, "poly-component__cbt"):
+                try:
+                    dolar = cotacao_dolar()
+                except Exception:
+                    pass
+
             for anuncio in anuncios:
                 try:
                     nome = anuncio.find_element(By.CLASS_NAME, "poly-component__title").text
@@ -202,6 +210,22 @@ class HardwareScraper:
                     
                     if preco_original == 0.0:
                         preco_original = preco_atual
+
+                    # A busca mostra os importados sem imposto e sem avisar.
+                    imposto = 0.0
+                    importado = bool(anuncio.find_elements(By.CLASS_NAME, "poly-component__cbt"))
+                    if importado:
+                        if not dolar:
+                            continue
+                        sem_imposto = preco_atual
+                        preco_atual = com_imposto(preco_atual, dolar, ICMS_MERCADO_LIVRE)
+                        preco_original = com_imposto(preco_original, dolar, ICMS_MERCADO_LIVRE)
+                        imposto = round(preco_atual - sem_imposto, 2)
+
+                    # "1 opção de compra" não diz frete, vendedor nem origem.
+                    texto_cartao = anuncio.text.lower()
+                    sem_detalhes = importado or re.search(r'opç(ão|ões) de compra', texto_cartao)
+                    frete_a_conferir = bool(sem_detalhes) and 'grátis' not in texto_cartao
                             
                     if preco_atual > 0:
                         resultados.append({
@@ -210,7 +234,10 @@ class HardwareScraper:
                             'preco_atual': preco_atual,
                             'loja': 'ML',
                             'link': anuncio.find_element(By.CLASS_NAME, "poly-component__title").get_attribute("href"),
-                            'imagem': anuncio.find_element(By.TAG_NAME, "img").get_attribute("src")
+                            'imagem': anuncio.find_element(By.TAG_NAME, "img").get_attribute("src"),
+                            'importado': importado,
+                            'imposto': imposto,
+                            'frete_a_conferir': frete_a_conferir
                         })
                 except Exception:
                     continue

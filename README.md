@@ -10,7 +10,7 @@ O PriceScout abre as lojas com um navegador automatizado, lê os anúncios, sepa
 
 - **Busca em seis lojas:** Mercado Livre, KaBuM, Terabyte, Pichau, Amazon e AliExpress.
 - **Compara o que é comparável:** exige o número do modelo no nome, classifica cada anúncio e remove repetidos.
-- **Estima o imposto dos importados:** soma o imposto de importação e o ICMS aos preços do AliExpress, com o dólar do Banco Central. Sem frete grátis, o anúncio não disputa o menor preço.
+- **Estima o imposto dos importados:** soma o imposto de importação e o ICMS aos anúncios internacionais do Mercado Livre e do AliExpress, com o dólar do Banco Central. Sem frete grátis, o anúncio não disputa o menor preço.
 - **Guarda o histórico:** cada busca cria novos registros, e o painel mostra a variação em um gráfico.
 - **Acessa as lojas com moderação:** reaproveita buscas recentes, espera entre acessos e pausa por 24 horas a loja que recusar o programa.
 

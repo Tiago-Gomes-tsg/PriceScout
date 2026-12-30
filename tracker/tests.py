@@ -88,17 +88,50 @@ class LimparPrecoTests(SimpleTestCase):
 
 
 class MercadoLivreTests(SimpleTestCase):
-    def buscar(self, *labels):
-        anuncio = ElementoFalso(filhos={
+    def ler(self, *labels, texto='', importado=False, dolar=5.68):
+        anuncio = ElementoFalso(texto, filhos={
+            'poly-component__cbt': [ElementoFalso('Internacional China')] if importado else [],
             'poly-component__title': [ElementoFalso('RTX 4060', href='https://ml/1')],
             'poly-component__price': [ElementoFalso(filhos={
                 '[aria-label]': [ElementoFalso(**{'aria-label': t}) for t in labels],
             })],
             'img': [ElementoFalso(src='https://ml/1.jpg')],
         })
-        pagina = ElementoFalso(filhos={'ui-search-result__wrapper': [anuncio]})
-        [produto] = criar_scraper(pagina).scraping_mercadolivre('rtx 4060')
+        pagina = ElementoFalso(filhos={
+            'ui-search-result__wrapper': [anuncio],
+            'poly-component__cbt': [ElementoFalso()] if importado else [],
+        })
+        with patch('scraper.cotacao_dolar', side_effect=dolar if isinstance(dolar, Exception) else [dolar]):
+            return criar_scraper(pagina).scraping_mercadolivre('rtx 4060')
+
+    def buscar(self, *labels):
+        [produto] = self.ler(*labels)
         return produto['preco_original'], produto['preco_atual']
+
+    def test_importado_soma_o_imposto(self):
+        # Anúncio real de 30/12/2026: a página soma R$ 1.995,39 de tributos aos R$ 2.375,46.
+        [produto] = self.ler('Antes: 3000 reais', '2375 reais', texto='R$ 2.375 Grátis China', importado=True)
+
+        self.assertTrue(produto['importado'])
+        self.assertAlmostEqual(produto['preco_atual'], 4370.85, delta=5)
+        self.assertAlmostEqual(produto['imposto'], 1995.39, delta=5)
+        self.assertGreater(produto['preco_original'], produto['preco_atual'])
+        self.assertFalse(produto['frete_a_conferir'])
+
+    def test_nacional_fica_sem_imposto(self):
+        [produto] = self.ler('3490 reais', texto='R$ 3.490 Chegará amanhã')
+
+        self.assertEqual((produto['preco_atual'], produto['importado']), (3490.0, False))
+        self.assertFalse(produto['frete_a_conferir'])
+
+    def test_catalogo_sem_vendedor_tem_frete_a_conferir(self):
+        [produto] = self.ler('3185 reais', texto='R$ 3.185 1 opção de compra')
+
+        self.assertTrue(produto['frete_a_conferir'])
+
+    def test_sem_cotacao_descarta_so_o_importado(self):
+        self.assertEqual(self.ler('2375 reais', importado=True, dolar=requests.ConnectionError()), [])
+        self.assertEqual(len(self.ler('3490 reais', dolar=requests.ConnectionError())), 1)
 
     def test_centavos_de_um_digito(self):
         self.assertEqual(
