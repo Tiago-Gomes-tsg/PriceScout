@@ -22,5 +22,7 @@ from tracker import views
 urlpatterns = [
     path('', views.painel, name='painel'),
     path('produto/<int:pk>/', views.historico, name='historico'),
+    path('produto/<int:pk>/foto/', views.foto, name='foto'),
+    path('fotos/limpar/', views.limpar_fotos, name='limpar_fotos'),
     path('admin/', admin.site.urls),
 ]

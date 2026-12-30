@@ -1,8 +1,11 @@
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
-from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
 
+import requests
 from django.contrib import admin
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -463,3 +466,88 @@ class HistoricoTests(TestCase):
 
     def test_produto_inexistente(self):
         self.assertEqual(self.client.get(reverse('historico', args=[999])).status_code, 404)
+
+
+class FotosTests(TestCase):
+    URL = 'https://images.kabum.com.br/1.jpg'
+
+    def setUp(self):
+        pasta = TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.fotos = Path(pasta.name) / 'fotos'
+        self.enterContext(self.settings(MEDIA_ROOT=pasta.name))
+        # O download real depende da internet e das lojas.
+        patcher = patch('tracker.fotos.requests.get')
+        self.get = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.responder()
+
+    def responder(self, tipo='image/jpeg', partes=(b'foto',), status=200):
+        resposta = MagicMock(status_code=status, headers={'Content-Type': tipo})
+        resposta.iter_content.return_value = iter(partes)
+        self.get.return_value.__enter__.return_value = resposta
+
+    def abrir(self, url=URL):
+        produto = criar_produto(imagem=url)
+        return self.client.get(reverse('foto', args=[produto.pk]))
+
+    def arquivos(self):
+        return list(self.fotos.glob('*'))
+
+    def test_baixa_uma_vez_e_reaproveita(self):
+        self.abrir()
+        resposta = self.abrir()
+
+        self.assertEqual(b''.join(resposta.streaming_content), b'foto')
+        self.assertEqual(resposta['Content-Type'], 'image/jpeg')
+        self.assertEqual(self.get.call_count, 1)
+
+    def test_nao_baixa_de_endereco_fora_das_lojas(self):
+        for url in ['https://exemplo.com/1.jpg', 'http://images.kabum.com.br/1.jpg',
+                    'https://127.0.0.1/1.jpg', 'https://falsokabum.com.br/1.jpg']:
+            with self.subTest(url=url):
+                self.assertEqual(self.abrir(url).status_code, 404)
+        self.get.assert_not_called()
+
+    def test_produto_sem_foto(self):
+        self.assertEqual(self.abrir(None).status_code, 404)
+
+    def test_nao_guarda_resposta_invalida(self):
+        casos = [
+            {'tipo': 'text/html'}, {'tipo': 'image/svg+xml'}, {'status': 403},
+            {'partes': [b'x' * 1024 * 1024] * 6},
+        ]
+        for caso in casos:
+            with self.subTest(caso=list(caso)):
+                self.responder(**caso)
+                self.assertEqual(self.abrir().status_code, 404)
+                self.assertEqual(self.arquivos(), [])
+
+    def test_loja_fora_do_ar(self):
+        self.get.side_effect = requests.ConnectionError
+
+        self.assertEqual(self.abrir().status_code, 404)
+
+    def test_limpar_apaga_so_as_fotos(self):
+        self.abrir()
+        outro = self.fotos.parent / 'outro.txt'
+        outro.write_text('fica')
+
+        resposta = self.client.post(reverse('limpar_fotos'), follow=True)
+
+        self.assertEqual(self.arquivos(), [])
+        self.assertTrue(outro.exists())
+        self.assertEqual(Produto.objects.count(), 1)
+        self.assertContains(resposta, 'Fotos apagadas')
+
+    def test_limpar_exige_post(self):
+        self.abrir()
+
+        self.assertEqual(self.client.get(reverse('limpar_fotos')).status_code, 405)
+        self.assertEqual(len(self.arquivos()), 1)
+
+    def test_painel_mostra_o_espaco_ocupado(self):
+        self.responder(partes=[b'x' * 2048])
+        self.abrir()
+
+        self.assertContains(self.client.get(reverse('painel')), '2,0\xa0KB')

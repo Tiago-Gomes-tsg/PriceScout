@@ -1,12 +1,16 @@
 from datetime import timedelta
 
 import plotly.graph_objects as go
+from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import F, FloatField, Max
 from django.db.models.functions import Cast
-from django.shortcuts import get_object_or_404, render
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
+from . import fotos
 from .forms import FiltroForm
 from .models import Produto
 
@@ -50,7 +54,24 @@ def painel(request):
         'melhor': produtos.order_by('preco_atual', 'pk').first(),
         'banco_vazio': not Produto.objects.exists(),
         'parametros': parametros.urlencode(),
+        'espaco_fotos': fotos.espaco_ocupado(),
     })
+
+
+def foto(request, pk):
+    caminho = fotos.obter(get_object_or_404(Produto, pk=pk).imagem)
+    if not caminho:
+        raise Http404
+    resposta = FileResponse(caminho.open('rb'))
+    resposta['Cache-Control'] = 'private, max-age=86400'
+    return resposta
+
+
+@require_POST
+def limpar_fotos(request):
+    fotos.limpar()
+    messages.success(request, 'Fotos apagadas. Elas são baixadas de novo quando aparecerem no painel.')
+    return redirect('painel')
 
 
 def desenhar_grafico(coletas):

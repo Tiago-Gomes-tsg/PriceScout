@@ -1,6 +1,7 @@
 {% extends 'tracker/base.html' %}
 
 {% block conteudo %}
+{% for mensagem in messages %}<p class="aviso" role="status">{{ mensagem }}</p>{% endfor %}
 {% if banco_vazio %}
 <section class="vazio">
   <h1 class="h4">Nenhum preço gravado ainda</h1>
@@ -42,7 +43,7 @@
 <ul class="ofertas">
   {% for produto in pagina %}
   <li class="oferta">
-    {% if produto.imagem %}<img src="{{ produto.imagem }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<span></span>{% endif %}
+    {% if produto.imagem %}<img src="{% url 'foto' produto.pk %}" alt="" loading="lazy">{% else %}<span></span>{% endif %}
     <div class="info">
       <a class="nome" href="{% url 'historico' produto.pk %}">{{ produto.nome }}</a>
       <div class="apoio">{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y" }}</div>
@@ -70,4 +71,9 @@
 </section>
 {% endif %}
 {% endif %}
+<form class="fotos" method="post" action="{% url 'limpar_fotos' %}">
+  {% csrf_token %}
+  <span class="apoio">Fotos guardadas neste computador: {{ espaco_fotos|filesizeformat }}</span>
+  <button class="btn btn-outline-dark btn-sm" type="submit"{% if not espaco_fotos %} disabled{% endif %}>Limpar fotos</button>
+</form>
 {% endblock %}

@@ -32,4 +32,5 @@ O PriceScout é uma solução completa para monitoramento e análise de preços 
 
     Lojas: ML (Mercado Livre), KB (KaBuM), TB (Terabyte), PC (Pichau) e AM (Amazon). É preciso ter o Firefox instalado.
     Para ver os preços gravados, rode "python manage.py runserver" e abra http://127.0.0.1:8000. O painel mostra as ofertas e o histórico de cada anúncio.
+    As fotos dos produtos ficam guardadas na pasta "media/fotos". O botão "Limpar fotos", no fim do painel, apaga todas.
     Para usar o /admin, crie antes um usuário com "python manage.py createsuperuser".
