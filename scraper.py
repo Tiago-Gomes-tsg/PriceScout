@@ -72,15 +72,23 @@ class HardwareScraper:
         df = pd.DataFrame(resultados_brutos)
         palavras_busca = self._normalizar(item_busca).split()
 
+        def padrao_modelo(termo):
+            """Aceita '5600 x' para '5600x', mas não '5600xt' nem '15600x'."""
+            partes = re.findall(r'\d+|[^\W\d]+|[\W_]+', termo)
+            inicio = r'(?<!\d)' if termo[0].isdigit() else ''
+            fim = r'(?!\d)' if termo[-1].isdigit() else r'(?![a-z])'
+            return inicio + r'\s*'.join(re.escape(parte) for parte in partes) + fim
+
         def busca_relevante(nome_produto):
             nome_norm = self._normalizar(nome_produto)
             score = 0
             
             for p in palavras_busca:
-                if p.isdigit():
-                    pattern = fr'(?<!\d){p}(?!\d)'
-                    if re.search(pattern, nome_norm):
-                        score += 5
+                if any(c.isdigit() for c in p):
+                    # Termos com número identificam o modelo, então são obrigatórios.
+                    if not re.search(padrao_modelo(p), nome_norm):
+                        return 0
+                    score += 5
                 else:
                     if p in nome_norm:
                         score += 1
@@ -123,9 +131,6 @@ class HardwareScraper:
             anuncios = driver.find_elements(By.CLASS_NAME, "ui-search-result__wrapper")
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-                    
                 try:
                     nome = anuncio.find_element(By.CLASS_NAME, "poly-component__title").text
                     
@@ -182,23 +187,23 @@ class HardwareScraper:
         try:
             driver.get(url)
             wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "article.productCard")))
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'main a[href^="/produto/"]')))
             
             driver.execute_script("window.scrollTo(0, 500);")
             time.sleep(2)
 
-            anuncios = driver.find_elements(By.CSS_SELECTOR, "article.productCard")
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'main a[href^="/produto/"]')
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-                    
                 try:
-                    nome = anuncio.find_element(By.CSS_SELECTOR, "span.nameCard").text
+                    nome = anuncio.find_element(By.CSS_SELECTOR, "span.line-clamp-2").text
 
-                    preco_atual = self._limpar_preco(anuncio.find_element(By.CSS_SELECTOR, "span.priceCard").text)
-                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, "span.oldPriceCard")
-                    preco_original = self._limpar_preco(tags_old[0].text) if tags_old else preco_atual
+                    # O primeiro span traz só "R$"; o valor vem no seguinte.
+                    precos = anuncio.find_elements(By.CSS_SELECTOR, "span.text-base.font-semibold")
+                    preco_atual = next((v for v in (self._limpar_preco(p.text) for p in precos) if v > 0), 0.0)
+                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, "span.line-through")
+                    texto_old = tags_old[0].text.strip() if tags_old else ""
+                    preco_original = self._limpar_preco(texto_old) if texto_old else preco_atual
 
                     if preco_atual > 0:
                         resultados.append({
@@ -206,8 +211,8 @@ class HardwareScraper:
                             'preco_original': preco_original,
                             'preco_atual': preco_atual,
                             'loja': 'KB',
-                            'link': anuncio.find_element(By.CSS_SELECTOR, "a.productLink").get_attribute("href"),
-                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img.imageCard").get_attribute("src")
+                            'link': anuncio.get_attribute("href"),
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
                         })
                 except Exception:
                     continue
@@ -236,9 +241,6 @@ class HardwareScraper:
             anuncios = driver.find_elements(By.CLASS_NAME, "product-item")
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-
                 try:
                     nome = anuncio.find_element(By.CLASS_NAME, "product-item__name").text
 

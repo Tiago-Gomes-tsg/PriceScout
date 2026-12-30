@@ -91,6 +91,62 @@ class MercadoLivreTests(SimpleTestCase):
         )
 
 
+class KabumTests(SimpleTestCase):
+    def cartao(self, nome, preco, antigo=''):
+        # Estrutura vista na página real em 30/12/2026.
+        return ElementoFalso(
+            href='https://www.kabum.com.br/produto/1',
+            filhos={
+                'span.line-clamp-2': [ElementoFalso(nome)],
+                'span.text-base.font-semibold': [ElementoFalso('R$'), ElementoFalso(preco)],
+                'span.line-through': [ElementoFalso(antigo)],
+                'img': [ElementoFalso(src='https://images.kabum.com.br/1.jpg')],
+            },
+        )
+
+    @patch('scraper.time.sleep')
+    def buscar(self, cartoes, _sleep):
+        pagina = ElementoFalso(filhos={'main a[href^="/produto/"]': cartoes})
+        return criar_scraper(pagina).scraping_kabum('rtx 4060')
+
+    def test_le_cartao_com_desconto(self):
+        [produto] = self.buscar([self.cartao('RTX 4060', '3.540,49', 'R$\xa04.000,00')])
+
+        self.assertEqual(produto['nome'], 'RTX 4060')
+        self.assertEqual(produto['preco_atual'], 3540.49)
+        self.assertEqual(produto['preco_original'], 4000.0)
+        self.assertEqual(produto['link'], 'https://www.kabum.com.br/produto/1')
+        self.assertEqual(produto['imagem'], 'https://images.kabum.com.br/1.jpg')
+
+    def test_sem_desconto_preco_antigo_vazio(self):
+        [produto] = self.buscar([self.cartao('RTX 4060', '3.540,49')])
+
+        self.assertEqual(produto['preco_original'], 3540.49)
+
+    def test_le_a_pagina_inteira(self):
+        produtos = self.buscar([self.cartao('RTX 4060', '3.540,49') for _ in range(15)])
+
+        self.assertEqual(len(produtos), 15)
+
+
+class RelevanciaTests(SimpleTestCase):
+    def filtrar(self, busca, *nomes):
+        brutos = [dict(resultado('TB'), nome=nome) for nome in nomes]
+        return {p['nome'] for p in criar_scraper().processar_resultados(brutos, busca)}
+
+    def test_numero_do_modelo_e_obrigatorio(self):
+        self.assertEqual(
+            self.filtrar('rtx 4060', 'Asus RTX 5060', 'PCYES RTX 4060 8GB', 'Galax RTX4060Ti'),
+            {'PCYES RTX 4060 8GB', 'Galax RTX4060Ti'},
+        )
+
+    def test_modelo_com_letra_e_obrigatorio(self):
+        self.assertEqual(
+            self.filtrar('ryzen 5 5600x', 'Ryzen 5 5600', 'Ryzen 5 5600XT', 'Ryzen 5 5600 X', 'Ryzen 5 5600X'),
+            {'Ryzen 5 5600 X', 'Ryzen 5 5600X'},
+        )
+
+
 class TerabyteTests(SimpleTestCase):
     @patch('scraper.time.sleep')
     def test_mantem_produto_sem_preco_antigo(self, _sleep):
