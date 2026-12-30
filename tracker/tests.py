@@ -1,8 +1,10 @@
+import json
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import quote
 from unittest.mock import MagicMock, patch
 
 import requests
@@ -15,8 +17,10 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
-from selenium.common.exceptions import NoSuchElementException
+from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.webdriver.support.ui import WebDriverWait
 
+import impostos
 from scraper import HardwareScraper
 from tracker import fotos
 from tracker.categorias import classificar
@@ -206,6 +210,92 @@ class AmazonTests(SimpleTestCase):
         self.assertEqual(self.buscar(), [])
 
 
+class ImpostosTests(SimpleTestCase):
+    def test_valores_mostrados_pelo_aliexpress(self):
+        # Preço e imposto lidos nas páginas dos produtos em 30/12/2026.
+        self.assertAlmostEqual(impostos.com_imposto(109.09, 6.14), 109.09 + 27.29, delta=0.1)
+        self.assertAlmostEqual(impostos.com_imposto(2786.61, 6.14), 2786.61 + 2556.34, delta=1)
+
+    def test_cotacao_do_banco_central(self):
+        with patch('impostos.requests.get') as get:
+            get.return_value.json.return_value = {'value': [{'cotacaoVenda': 6.14}]}
+            self.assertEqual(impostos.cotacao_dolar(), 6.14)
+
+    def test_sem_cotacao_da_erro(self):
+        with patch('impostos.requests.get') as get:
+            get.return_value.json.return_value = {'value': []}
+            with self.assertRaises(RuntimeError):
+                impostos.cotacao_dolar()
+
+
+class PaginaAliExpress(ElementoFalso):
+    """Navegador falso que troca de página conforme o endereço."""
+
+    def __init__(self, geral, brasil=None):
+        super().__init__()
+        self.paginas = {False: geral, True: brasil}
+
+    def get(self, url):
+        itens = self.paginas['shipFromCountry=BR' in url]
+        self.page_source = '<html></html>' if itens is None else (
+            '<script>window._dida_config_._init_data_= { data: {"itemList":{"content":'
+            + json.dumps(itens) + '}} }</script>'
+        )
+
+
+class AliExpressTests(SimpleTestCase):
+    def item(self, nome, preco=2786.61, origem='CN', codigo='1', moeda='BRL'):
+        # Estrutura vista na página real em 30/12/2026.
+        return {
+            'productId': codigo,
+            'title': {'displayTitle': nome},
+            'prices': {'salePrice': {'minPrice': preco, 'currencyCode': moeda}},
+            'image': {'imgUrl': '//ae-pic-a1.aliexpress-media.com/kf/S1.jpg'},
+            'trace': {'pdpParams': {'pdp_cdi': quote(json.dumps({'shipFrom': origem}))}},
+        }
+
+    def buscar(self, geral, brasil=None):
+        # Espera curta para a página sem lista não atrasar os testes.
+        with (patch('scraper.cotacao_dolar', return_value=6.14),
+              patch('scraper.WebDriverWait', lambda driver, _: WebDriverWait(driver, 0.05, 0.01))):
+            return criar_scraper(PaginaAliExpress(geral, brasil)).scraping_aliexpress('rtx 4060')
+
+    def test_importado_soma_o_imposto_estimado(self):
+        [produto] = self.buscar([self.item('Placa MSI RTX 4060')])
+
+        self.assertTrue(produto['importado'])
+        self.assertAlmostEqual(produto['preco_atual'], 5342.95, delta=1)
+        self.assertAlmostEqual(produto['imposto'], 2556.34, delta=1)
+        self.assertEqual(produto['preco_original'], produto['preco_atual'])
+        self.assertEqual(produto['loja'], 'AE')
+        self.assertEqual(produto['link'], 'https://pt.aliexpress.com/item/1.html')
+        self.assertEqual(
+            produto['imagem'], 'https://ae-pic-a1.aliexpress-media.com/kf/S1.jpg_480x480q75.jpg_.avif',
+        )
+
+    def test_produto_no_brasil_fica_sem_imposto(self):
+        produtos = self.buscar([], [self.item('RTX 4060', 4091.07, 'BR', '2')])
+
+        self.assertEqual([(p['preco_atual'], p['importado'], p['imposto']) for p in produtos], [(4091.07, False, 0)])
+
+    def test_ignora_anuncio_com_varios_modelos(self):
+        produtos = self.buscar([
+            self.item('MAXSUN RTX 4070 4060TI 4060 3060 3060TI 3050 3070', 1965.80, codigo='1'),
+            self.item('Placa de Vídeo Geforce RTX 4060, Design 4060/4070/4080', codigo='2'),
+            self.item('Placa de Vídeo RTX 4060 Ti 8GB/16GB', codigo='3'),
+        ])
+
+        self.assertEqual([p['nome'] for p in produtos], ['Placa de Vídeo RTX 4060 Ti 8GB/16GB'])
+
+    def test_ignora_preco_em_outra_moeda(self):
+        self.assertEqual(self.buscar([self.item('RTX 4060', moeda='USD')]), [])
+
+    def test_pagina_sem_lista_da_erro(self):
+        # Bloqueio ou mudança no site não pode parecer uma busca sem resultados.
+        with self.assertRaises(TimeoutException):
+            self.buscar(None)
+
+
 class RelevanciaTests(SimpleTestCase):
     def filtrar(self, busca, *nomes):
         brutos = [dict(resultado('TB'), nome=nome, link=nome) for nome in nomes]
@@ -274,12 +364,16 @@ class ClassificarTests(SimpleTestCase):
             'Placa de vídeo externa Khadas Mind Graphics RTX 4060 Ti GPU Desktop, para laptop',
             'Asus Dual Geforce Rtx 4060 Ti Evo Oc Edition 8 Gb Gddr6',
             'Tarjeta Gráfica Msi Gaming Geforce Rtx 4060 8 Gb Gddr6',
+            'Placa Gráfica Abovetop RTX 4060 8GB Baixo Perfil, para Mini PC',
+            'Placa de Vídeo RTX 4060 com dissipador de calor e refrigeração a água',
+            'Kit Memória Kingston Fury 16GB (2x8GB) DDR4 com dissipador de calor',
             'Edição Para Fundadores Da Nvidia Geforce Rtx 4060 Ti',
         ],
         'PC': [
             'PC Gamer Pichau Musa, Intel i3-14100F, GeForce RTX 5060 8GB, 16GB DDR4, SSD 480GB',
             'Pc Gamer BluePC Intel Core I5 12400f 8gb Ddr4 Rtx 4060 8gb Ssd 960gb - Fonte 650w',
             'PC IA DESIGNER Intel Ultra 5 245K / NVIDIA RTX 5060 TI 16GB / 32GB DDR5',
+            'Mini PC DDR4 RTX 4060 4050',
             'Computador Gamer Certox Stream Amd Ryzen 5 4500 Geforce RTX 4060 16gb Ddr4',
         ],
         'NOTEBOOK': [
@@ -291,6 +385,9 @@ class ClassificarTests(SimpleTestCase):
             'Caixa de armazenamento para RTX4060/RTX4070i/RTX4080S/RTX4090 capa rígida',
             'Estojo Leve De Absorção De Choque Para',
             'Suporte de placa gráfica de alumínio anodizado para 6090, White',
+            'Conjunto de Refrigeração Personalizado para MSI RTX 4060 Dissipador',
+            'Bykski GPU Block RTX 4060 Ti Ultra W Refrigeração a água',
+            'Compatível com Colorful iGame RTX 4060 Ti conjunto de dissipador de calor',
         ],
     }
 
@@ -315,6 +412,9 @@ class BuscarPrecosTests(TestCase):
         self.scraper.scraping_terabyte.return_value = [resultado('TB')]
         self.scraper.scraping_pichau.return_value = [resultado('PC')]
         self.scraper.scraping_amazon.return_value = [resultado('AM')]
+        self.scraper.scraping_aliexpress.return_value = [
+            dict(resultado('AE', 5342.95), importado=True, imposto=2556.34),
+        ]
 
     def rodar(self, *args):
         self.stderr = StringIO()
@@ -324,7 +424,7 @@ class BuscarPrecosTests(TestCase):
         self.rodar('rtx 4060')
 
         self.assertEqual(
-            set(Produto.objects.values_list('loja', flat=True)), {'ML', 'KB', 'TB', 'PC', 'AM'},
+            set(Produto.objects.values_list('loja', flat=True)), {'ML', 'KB', 'TB', 'PC', 'AM', 'AE'},
         )
         produto = Produto.objects.get(loja='KB')
         self.assertEqual(produto.nome, 'RTX 4060 KB')
@@ -332,6 +432,14 @@ class BuscarPrecosTests(TestCase):
         self.assertEqual(produto.preco_original, Decimal('2000.00'))
         self.assertEqual(produto.link, 'https://exemplo/KB')
         self.assertEqual(produto.score, 12.5)
+
+    def test_grava_imposto_do_importado(self):
+        self.rodar('rtx 4060')
+
+        importado = Produto.objects.get(loja='AE')
+        self.assertTrue(importado.importado)
+        self.assertEqual(importado.imposto, Decimal('2556.34'))
+        self.assertFalse(Produto.objects.get(loja='KB').importado)
 
     def test_grava_categoria(self):
         self.scraper.scraping_kabum.return_value = [
@@ -361,7 +469,7 @@ class BuscarPrecosTests(TestCase):
 
         self.rodar('rtx 4060')
 
-        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB', 'PC', 'AM'})
+        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB', 'PC', 'AM', 'AE'})
         self.assertIn('KaBuM', self.stderr.getvalue())
 
     def test_erro_quando_todas_as_lojas_falham(self):
@@ -427,6 +535,14 @@ class PainelTests(TestCase):
         criar_produto('Metade', 1000, preco_original=2000)
 
         self.assertEqual(self.nomes(ordem='desconto'), ['Metade', 'Dez por cento', 'Sem desconto'])
+
+    def test_marca_e_esconde_importados(self):
+        criar_produto('Nacional', 3000)
+        criar_produto('De fora', 2000, loja='AE', importado=True, imposto=900)
+
+        self.assertContains(self.client.get(reverse('painel')), 'R$ 900,00 de imposto estimado')
+        self.assertEqual(self.nomes(), ['De fora', 'Nacional'])
+        self.assertEqual(self.nomes(nacional='on'), ['Nacional'])
 
     def test_filtro_invalido_usa_o_padrao(self):
         criar_produto()

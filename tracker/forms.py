@@ -6,7 +6,7 @@ from .models import Produto
 class FiltroForm(forms.Form):
     ORDENS = [('preco', 'Menor preço'), ('desconto', 'Maior desconto'), ('recentes', 'Mais recentes')]
     PERIODOS = [('7', 'Últimos 7 dias'), ('30', 'Últimos 30 dias'), ('tudo', 'Desde o início')]
-    PADRAO = {'q': '', 'loja': [], 'categoria': 'PECA', 'dias': '7', 'ordem': 'preco'}
+    PADRAO = {'q': '', 'loja': [], 'categoria': 'PECA', 'dias': '7', 'ordem': 'preco', 'nacional': False}
 
     q = forms.CharField(label='Produto', required=False)
     loja = forms.MultipleChoiceField(
@@ -17,6 +17,8 @@ class FiltroForm(forms.Form):
     )
     dias = forms.ChoiceField(label='Visto', required=False, choices=PERIODOS)
     ordem = forms.ChoiceField(label='Ordenar por', required=False, choices=ORDENS)
+
+    nacional = forms.BooleanField(label='Esconder importados', required=False)
 
     @classmethod
     def valores(cls, dados):

@@ -10,7 +10,10 @@ from django.conf import settings
 from django.core.cache import cache
 
 # Só baixa dos servidores de imagem das lojas.
-SERVIDORES = ('mlstatic.com', 'kabum.com.br', 'terabyteshop.com.br', 'pichau.com.br', 'media-amazon.com')
+SERVIDORES = (
+    'mlstatic.com', 'kabum.com.br', 'terabyteshop.com.br', 'pichau.com.br', 'media-amazon.com',
+    'aliexpress-media.com',
+)
 TIPOS = {
     'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/avif': '.avif', 'image/gif': '.gif',
 }

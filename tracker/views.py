@@ -32,6 +32,8 @@ def ofertas(filtros):
         produtos = produtos.filter(loja__in=filtros['loja'])
     if filtros['categoria'] != 'todas':
         produtos = produtos.filter(categoria=filtros['categoria'])
+    if filtros['nacional']:
+        produtos = produtos.filter(importado=False)
     if filtros['dias'] != 'tudo':
         produtos = produtos.filter(data_coleta__gte=timezone.now() - timedelta(days=int(filtros['dias'])))
 

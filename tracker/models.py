@@ -7,6 +7,7 @@ class Produto(models.Model):
         ('TB', 'Terabyte'),
         ('PC', 'Pichau'),
         ('AM', 'Amazon'),
+        ('AE', 'AliExpress'),
     ]
 
     CATEGORIAS_CHOICES = [
@@ -20,6 +21,9 @@ class Produto(models.Model):
     categoria = models.CharField(max_length=10, choices=CATEGORIAS_CHOICES, default='PECA')
     preco_atual = models.DecimalField(max_digits=10, decimal_places=2)
     preco_original = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Nos importados, preco_atual já inclui este imposto estimado.
+    importado = models.BooleanField(default=False)
+    imposto = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     loja = models.CharField(max_length=50, choices=LOJAS_CHOICES)
     link = models.URLField(max_length=1000)
     imagem = models.URLField(max_length=1000, null=True, blank=True)

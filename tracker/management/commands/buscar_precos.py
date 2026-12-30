@@ -10,6 +10,7 @@ BUSCAS = {
     'TB': 'scraping_terabyte',
     'PC': 'scraping_pichau',
     'AM': 'scraping_amazon',
+    'AE': 'scraping_aliexpress',
 }
 
 
@@ -47,6 +48,8 @@ class Command(BaseCommand):
                     link=r['link'],
                     imagem=r['imagem'],
                     score=r['score'],
+                    importado=r.get('importado', False),
+                    imposto=r.get('imposto', 0),
                 )
                 for r in resultados
             ]

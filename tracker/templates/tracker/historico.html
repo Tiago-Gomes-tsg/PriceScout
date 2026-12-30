@@ -7,6 +7,7 @@
   <div>
     <h1 class="nome">{{ produto.nome }}</h1>
     <p>{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y H:i" }}. <a class="text-reset" href="{{ produto.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a></p>
+    {% if produto.importado %}<p>Importado: inclui R$ {{ produto.imposto }} de imposto estimado, sem frete</p>{% endif %}
   </div>
   <div class="preco"><small>R$</small> {{ produto.preco_atual }}</div>
 </section>

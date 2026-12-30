@@ -16,6 +16,7 @@
     <h1>Menor preço</h1>
     <a class="nome" href="{% url 'historico' melhor.pk %}">{{ melhor.nome }}</a>
     <p>{{ melhor.get_loja_display }}, visto em {{ melhor.data_coleta|date:"d/m/Y" }}. <a class="text-reset" href="{{ melhor.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a></p>
+    {% if melhor.importado %}<p>Importado: inclui R$ {{ melhor.imposto }} de imposto estimado, sem frete</p>{% endif %}
   </div>
   <div class="preco"><small>R$</small> {{ melhor.preco_atual }}</div>
 </section>
@@ -23,7 +24,7 @@
 
 <form class="filtros mb-3" method="get">
   <div class="campo-q"><label for="id_q">Produto</label><input class="form-control" type="search" name="q" id="id_q" value="{{ form.q.value }}" placeholder="Ex.: rtx 4060"></div>
-  {% for campo in form %}{% if campo.name != 'q' and campo.name != 'loja' %}
+  {% for campo in form %}{% if campo.name != 'q' and campo.name != 'loja' and campo.name != 'nacional' %}
   <div>
     <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
     <select class="form-select" name="{{ campo.name }}" id="{{ campo.id_for_label }}">
@@ -35,6 +36,7 @@
   <fieldset>
     <legend>Lojas</legend>
     {% for opcao in form.loja %}<label>{{ opcao.tag }} {{ opcao.choice_label }}</label>{% endfor %}
+    <label class="separado">{{ form.nacional }} {{ form.nacional.label }}</label>
   </fieldset>
 </form>
 
@@ -47,6 +49,7 @@
     <div class="info">
       <a class="nome" href="{% url 'historico' produto.pk %}">{{ produto.nome }}</a>
       <div class="apoio">{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y" }}</div>
+      {% if produto.importado %}<div class="apoio">Importado: inclui R$ {{ produto.imposto }} de imposto estimado, sem frete</div>{% endif %}
     </div>
     <div class="valor">
       <div class="preco"><small>R$</small> {{ produto.preco_atual }}</div>

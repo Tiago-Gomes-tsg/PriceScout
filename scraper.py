@@ -4,14 +4,18 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.common.by import By
-from urllib.parse import quote
+from selenium.common.exceptions import TimeoutException
+from urllib.parse import quote, unquote
 from selenium import webdriver
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 import pandas as pd
 import numpy as np
 import unicodedata
+import json
 import time
 import re
+
+from impostos import com_imposto, cotacao_dolar
 
 class Produto(TypedDict):
     nome: str
@@ -20,6 +24,8 @@ class Produto(TypedDict):
     loja: str
     link: str
     imagem: str
+    importado: NotRequired[bool]
+    imposto: NotRequired[float]
 
 class HardwareScraper:
     def __init__(self) -> None:
@@ -352,6 +358,68 @@ class HardwareScraper:
                             'loja': 'AM',
                             'link': f"https://www.amazon.com.br/dp/{anuncio.get_attribute('data-asin')}",
                             'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
+                        })
+                except Exception:
+                    continue
+
+            return self.processar_resultados(resultados, item)
+
+        finally:
+            driver.quit()
+
+    def _ler_aliexpress(self, driver, url: str) -> list[dict]:
+        """Abre uma busca e devolve os itens do JSON que vem na própria página."""
+        marcador = '"itemList":{"content":'
+        driver.get(url)
+        WebDriverWait(driver, 15).until(lambda d: marcador in d.page_source)
+        pagina = driver.page_source
+        itens, _ = json.JSONDecoder().raw_decode(pagina, pagina.index(marcador) + len(marcador))
+        return itens
+
+    def scraping_aliexpress(self, item: str) -> list[Produto]:
+        """Realiza busca no AliExpress e soma o imposto estimado aos importados."""
+        busca = quote("-".join(item.split()))
+        url = f"https://pt.aliexpress.com/w/wholesale-{busca}.html"
+        dolar = cotacao_dolar()
+        driver = self._iniciar_driver()
+
+        resultados = []
+
+        try:
+            itens = self._ler_aliexpress(driver, url)
+            try:
+                # Os produtos já no Brasil quase não aparecem na busca geral.
+                itens += self._ler_aliexpress(driver, f"{url}?shipFromCountry=BR")
+            except TimeoutException:
+                pass
+
+            for anuncio in itens:
+                try:
+                    nome = anuncio['title']['displayTitle']
+                    venda = anuncio['prices']['salePrice']
+                    if venda['currencyCode'] != 'BRL':
+                        continue
+
+                    # Com vários modelos no título, o preço é o do mais barato deles.
+                    modelos = set(re.findall(r'(?<!\d)(?:[2-9]0[5-9]0|16[1-6]0)(?!\d)', nome))
+                    if len(modelos) > 1:
+                        continue
+
+                    preco = float(venda['minPrice'])
+                    envio = json.loads(unquote(anuncio['trace']['pdpParams']['pdp_cdi']))
+                    importado = envio['shipFrom'] != 'BR'
+                    preco_atual = com_imposto(preco, dolar) if importado else preco
+
+                    if preco > 0:
+                        resultados.append({
+                            'nome': nome,
+                            'preco_original': preco_atual,
+                            'preco_atual': preco_atual,
+                            'loja': 'AE',
+                            'link': f"https://pt.aliexpress.com/item/{anuncio['productId']}.html",
+                            'imagem': f"https:{anuncio['image']['imgUrl']}_480x480q75.jpg_.avif",
+                            'importado': importado,
+                            'imposto': round(preco_atual - preco, 2)
                         })
                 except Exception:
                     continue
