@@ -30,6 +30,8 @@ class ElementoFalso:
         return encontrados[0]
 
     def get_attribute(self, nome):
+        if nome == 'textContent':
+            return self.text
         return self.atributos.get(nome)
 
     def get(self, url):
@@ -129,6 +131,69 @@ class KabumTests(SimpleTestCase):
         self.assertEqual(len(produtos), 15)
 
 
+class PichauTests(SimpleTestCase):
+    def buscar(self, **extras):
+        # Estrutura vista na página real em 30/12/2026.
+        cartao = ElementoFalso(href='https://www.pichau.com.br/placa', filhos={
+            'h2': [ElementoFalso('PCYES RTX 3050 8GB')],
+            'div[class$="-price_vista"]': [ElementoFalso('R$\xa02.199,99')],
+            'img': [ElementoFalso(src='https://media.pichau.com.br/1.jpg')],
+            **{chave: [ElementoFalso(texto)] for chave, texto in extras.items()},
+        })
+        pagina = ElementoFalso(filhos={'a[data-cy="list-product"]': [cartao]})
+        [produto] = criar_scraper(pagina).scraping_pichau('rtx 3050')
+        return produto
+
+    def test_le_cartao_com_desconto(self):
+        produto = self.buscar(**{'[class*="price_from"] span': 'R$\xa03.411,75'})
+
+        self.assertEqual(produto['nome'], 'PCYES RTX 3050 8GB')
+        self.assertEqual((produto['preco_original'], produto['preco_atual']), (3411.75, 2199.99))
+        self.assertEqual(produto['loja'], 'PC')
+        self.assertEqual(produto['link'], 'https://www.pichau.com.br/placa')
+        self.assertEqual(produto['imagem'], 'https://media.pichau.com.br/1.jpg')
+
+    def test_sem_desconto_usa_preco_atual(self):
+        self.assertEqual(self.buscar()['preco_original'], 2199.99)
+
+
+class AmazonTests(SimpleTestCase):
+    ATUAL = '[data-cy="price-recipe"] .a-price[data-a-size="xl"] .a-offscreen'
+    RISCADO = '[data-cy="price-recipe"] .a-price[data-a-strike="true"] .a-offscreen'
+    PARCELA = '[data-cy="price-recipe"] .a-price[data-a-size="b"]:not([data-a-strike]) .a-offscreen'
+
+    def buscar(self, **precos):
+        # Estrutura vista na página real em 30/12/2026.
+        cartao = ElementoFalso(**{'data-asin': 'B0ABC'}, filhos={
+            '[data-cy="title-recipe"] h2': [ElementoFalso('MSI RTX 3060 12GB')],
+            'img': [ElementoFalso(src='https://m.media-amazon.com/1.jpg')],
+            **{chave: [ElementoFalso(texto)] for chave, texto in precos.items()},
+        })
+        pagina = ElementoFalso(filhos={'div[data-component-type="s-search-result"]': [cartao]})
+        return criar_scraper(pagina).scraping_amazon('rtx 3060')
+
+    def test_le_cartao_com_desconto(self):
+        [produto] = self.buscar(**{
+            self.ATUAL: 'R$\xa02.815,99', self.RISCADO: 'R$\xa03.832,29', self.PARCELA: 'R$\xa0331,32',
+        })
+
+        self.assertEqual(produto['nome'], 'MSI RTX 3060 12GB')
+        self.assertEqual((produto['preco_original'], produto['preco_atual']), (3832.29, 2815.99))
+        self.assertEqual(produto['loja'], 'AM')
+        self.assertEqual(produto['link'], 'https://www.amazon.com.br/dp/B0ABC')
+        self.assertEqual(produto['imagem'], 'https://m.media-amazon.com/1.jpg')
+
+    def test_total_parcelado_nao_conta_como_desconto(self):
+        [produto] = self.buscar(**{
+            self.ATUAL: 'R$\xa03.600,49', self.RISCADO: 'R$\xa03.789,99', self.PARCELA: 'R$\xa0315,83',
+        })
+
+        self.assertEqual(produto['preco_original'], 3600.49)
+
+    def test_ignora_anuncio_sem_preco_em_destaque(self):
+        self.assertEqual(self.buscar(), [])
+
+
 class RelevanciaTests(SimpleTestCase):
     def filtrar(self, busca, *nomes):
         brutos = [dict(resultado('TB'), nome=nome) for nome in nomes]
@@ -181,6 +246,8 @@ class BuscarPrecosTests(TestCase):
         self.scraper.scraping_mercadolivre.return_value = [resultado('ML')]
         self.scraper.scraping_kabum.return_value = [resultado('KB', 1799.9)]
         self.scraper.scraping_terabyte.return_value = [resultado('TB')]
+        self.scraper.scraping_pichau.return_value = [resultado('PC')]
+        self.scraper.scraping_amazon.return_value = [resultado('AM')]
 
     def rodar(self, *args):
         self.stderr = StringIO()
@@ -189,7 +256,9 @@ class BuscarPrecosTests(TestCase):
     def test_grava_resultados_de_todas_as_lojas(self):
         self.rodar('rtx 4060')
 
-        self.assertEqual(Produto.objects.count(), 3)
+        self.assertEqual(
+            set(Produto.objects.values_list('loja', flat=True)), {'ML', 'KB', 'TB', 'PC', 'AM'},
+        )
         produto = Produto.objects.get(loja='KB')
         self.assertEqual(produto.nome, 'RTX 4060 KB')
         self.assertEqual(produto.preco_atual, Decimal('1799.90'))
@@ -213,7 +282,7 @@ class BuscarPrecosTests(TestCase):
 
         self.rodar('rtx 4060')
 
-        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB'})
+        self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB', 'PC', 'AM'})
         self.assertIn('KaBuM', self.stderr.getvalue())
 
     def test_erro_quando_todas_as_lojas_falham(self):

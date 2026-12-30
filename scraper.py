@@ -265,3 +265,95 @@ class HardwareScraper:
 
         finally:
             driver.quit()
+
+    def scraping_pichau(self, item: str) -> list[Produto]:
+        """Realiza busca na Pichau, extrai dados básicos e processa relevância."""
+        busca = quote(item)
+        url = f"https://www.pichau.com.br/search?q={busca}"
+        driver = self._iniciar_driver()
+
+        resultados = []
+
+        try:
+            driver.get(url)
+            wait = WebDriverWait(driver, 10)
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'a[data-cy="list-product"]')))
+
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'a[data-cy="list-product"]')
+
+            for anuncio in anuncios:
+                try:
+                    nome = anuncio.find_element(By.CSS_SELECTOR, "h2").text
+
+                    # O início das classes é gerado pelo site; só o final é estável.
+                    preco_atual = self._limpar_preco(anuncio.find_element(By.CSS_SELECTOR, 'div[class$="-price_vista"]').text)
+                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, '[class*="price_from"] span')
+                    preco_original = self._limpar_preco(tags_old[0].text) if tags_old else preco_atual
+
+                    if preco_atual > 0:
+                        resultados.append({
+                            'nome': nome,
+                            'preco_original': preco_original,
+                            'preco_atual': preco_atual,
+                            'loja': 'PC',
+                            'link': anuncio.get_attribute("href"),
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
+                        })
+                except Exception:
+                    continue
+
+            return self.processar_resultados(resultados, item)
+
+        finally:
+            driver.quit()
+
+    def scraping_amazon(self, item: str) -> list[Produto]:
+        """Realiza busca na Amazon, extrai dados básicos e processa relevância."""
+        busca = quote(item)
+        url = f"https://www.amazon.com.br/s?k={busca}"
+        driver = self._iniciar_driver()
+
+        resultados = []
+
+        def ler_preco(anuncio, seletor):
+            # Esses textos ficam fora da tela, então .text viria vazio.
+            tags = anuncio.find_elements(By.CSS_SELECTOR, f'[data-cy="price-recipe"] {seletor} .a-offscreen')
+            return self._limpar_preco(tags[0].get_attribute("textContent")) if tags else 0.0
+
+        try:
+            driver.get(url)
+            wait = WebDriverWait(driver, 10)
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')))
+
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')
+
+            for anuncio in anuncios:
+                try:
+                    nome = anuncio.find_element(By.CSS_SELECTOR, '[data-cy="title-recipe"] h2').text
+
+                    preco_atual = ler_preco(anuncio, '.a-price[data-a-size="xl"]')
+                    preco_original = ler_preco(anuncio, '.a-price[data-a-strike="true"]')
+                    parcela = ler_preco(anuncio, '.a-price[data-a-size="b"]:not([data-a-strike])')
+
+                    # O preço riscado às vezes é só o total parcelado, não um desconto.
+                    if parcela > 0:
+                        vezes = round(preco_original / parcela)
+                        if abs(preco_original - vezes * parcela) <= 0.01 * vezes:
+                            preco_original = 0.0
+
+                    if preco_atual > 0:
+                        resultados.append({
+                            'nome': nome,
+                            'preco_original': preco_original or preco_atual,
+                            'preco_atual': preco_atual,
+                            'loja': 'AM',
+                            'link': f"https://www.amazon.com.br/dp/{anuncio.get_attribute('data-asin')}",
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
+                        })
+                except Exception:
+                    continue
+
+            return self.processar_resultados(resultados, item)
+
+        finally:
+            driver.quit()

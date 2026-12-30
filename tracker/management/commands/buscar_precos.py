@@ -7,6 +7,8 @@ BUSCAS = {
     'ML': 'scraping_mercadolivre',
     'KB': 'scraping_kabum',
     'TB': 'scraping_terabyte',
+    'PC': 'scraping_pichau',
+    'AM': 'scraping_amazon',
 }
 
 

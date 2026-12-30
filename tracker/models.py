@@ -5,6 +5,8 @@ class Produto(models.Model):
         ('ML', 'Mercado Livre'),
         ('KB', 'KaBuM'),
         ('TB', 'Terabyte'),
+        ('PC', 'Pichau'),
+        ('AM', 'Amazon'),
     ]
 
     nome = models.CharField(max_length=500)
