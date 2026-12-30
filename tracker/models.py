@@ -49,7 +49,12 @@ class Produto(models.Model):
 
 class Coleta(models.Model):
     """Registro de cada acesso a uma loja, usado para controlar o ritmo das buscas."""
-    SITUACOES = [('ok', 'Concluída'), ('falhou', 'Falhou'), ('bloqueada', 'Bloqueada pela loja')]
+    SITUACOES = [
+        ('ok', 'Concluída'),
+        ('vazia', 'Sem produtos'),
+        ('falhou', 'Falhou'),
+        ('bloqueada', 'Bloqueada pela loja'),
+    ]
 
     loja = models.CharField(max_length=50, choices=Produto.LOJAS_CHOICES)
     termo = models.CharField(max_length=200)

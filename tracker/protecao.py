@@ -42,7 +42,7 @@ def impedimento(loja):
 
 def busca_recente(loja, termo):
     return Coleta.objects.filter(
-        loja=loja, termo=normalizar(termo), situacao='ok', quando__gt=timezone.now() - REAPROVEITA,
+        loja=loja, termo=normalizar(termo), situacao__in=['ok', 'vazia'], quando__gt=timezone.now() - REAPROVEITA,
     ).order_by('-quando').first()
 
 

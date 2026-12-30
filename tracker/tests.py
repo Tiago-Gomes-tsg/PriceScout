@@ -542,6 +542,16 @@ class BuscarPrecosTests(TestCase):
         self.assertEqual(self.scraper.scraping_kabum.call_count, 1)
         self.assertIn('já foi feita', self.stdout.getvalue())
 
+    def test_busca_sem_resultado_avisa_e_nao_repete(self):
+        self.scraper.scraping_kabum.side_effect = TimeoutException(stacktrace=['detalhe técnico'])
+
+        self.rodar('produto inexistente', '--loja', 'KB')
+        self.assertIn('nenhum produto encontrado', self.stdout.getvalue())
+        self.assertNotIn('detalhe técnico', self.stdout.getvalue() + self.stderr.getvalue())
+
+        self.rodar('produto inexistente', '--loja', 'KB')
+        self.assertEqual(self.scraper.scraping_kabum.call_count, 1)
+
     def test_busca_antiga_e_refeita(self):
         self.rodar('rtx 4060', '--loja', 'KB')
         Coleta.objects.update(quando=timezone.now() - protecao.REAPROVEITA)

@@ -1,4 +1,5 @@
 from django.core.management.base import BaseCommand, CommandError
+from selenium.common.exceptions import TimeoutException
 
 import scraper
 from tracker import protecao
@@ -59,6 +60,13 @@ class Command(BaseCommand):
                 coleta.situacao, coleta.motivo = 'bloqueada', str(erro)
                 coleta.save()
                 self.stderr.write(f'{nomes[sigla]}: {protecao.impedimento(sigla)}')
+                continue
+            except TimeoutException:
+                coleta.situacao = 'vazia'
+                coleta.save()
+                self.stdout.write(
+                    f'{nomes[sigla]}: nenhum produto encontrado. Se a loja tiver esse item, a página dela pode ter mudado.'
+                )
                 continue
             except Exception as erro:
                 falhas += 1
