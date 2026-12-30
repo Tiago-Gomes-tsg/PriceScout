@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
@@ -6,6 +7,8 @@ from django.contrib import admin
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
 from selenium.common.exceptions import NoSuchElementException
 
 from scraper import HardwareScraper
@@ -212,6 +215,14 @@ class RelevanciaTests(SimpleTestCase):
 
         self.assertEqual(len(produtos), 1)
 
+    def test_link_sem_rastreio(self):
+        # O Mercado Livre muda o trecho depois do "#" a cada busca.
+        brutos = [dict(resultado('ML'), link=f'https://ml/p/1#tracking={n}') for n in range(2)]
+
+        produtos = criar_scraper().processar_resultados(brutos, 'rtx 4060')
+
+        self.assertEqual([p['link'] for p in produtos], ['https://ml/p/1'])
+
     def test_modelo_com_letra_e_obrigatorio(self):
         self.assertEqual(
             self.filtrar('ryzen 5 5600x', 'Ryzen 5 5600', 'Ryzen 5 5600XT', 'Ryzen 5 5600 X', 'Ryzen 5 5600X'),
@@ -355,3 +366,100 @@ class BuscarPrecosTests(TestCase):
 class AdminTests(SimpleTestCase):
     def test_produto_aparece_no_admin(self):
         self.assertTrue(admin.site.is_registered(Produto))
+
+
+def criar_produto(nome='RTX 4060', preco=2000, dias=0, **campos):
+    """Grava um produto coletado há `dias` dias."""
+    campos.setdefault('loja', 'KB')
+    campos.setdefault('link', f'https://exemplo/{nome}')
+    produto = Produto.objects.create(nome=nome, preco_atual=preco, **campos)
+    # data_coleta é preenchida sozinha na criação, então só muda com update.
+    Produto.objects.filter(pk=produto.pk).update(data_coleta=timezone.now() - timedelta(days=dias))
+    produto.refresh_from_db()
+    return produto
+
+
+class PainelTests(TestCase):
+    def nomes(self, **filtros):
+        resposta = self.client.get(reverse('painel'), filtros)
+        self.assertEqual(resposta.status_code, 200)
+        return [p.nome for p in resposta.context['pagina']]
+
+    def test_mostra_so_a_coleta_mais_recente_de_cada_anuncio(self):
+        criar_produto(preco=1500, dias=2)
+        criar_produto(preco=1800)
+
+        resposta = self.client.get(reverse('painel'))
+
+        self.assertEqual([p.preco_atual for p in resposta.context['pagina']], [1800])
+
+    def test_padrao_mostra_pecas_da_ultima_semana_pelo_menor_preco(self):
+        criar_produto('Cara', 3000)
+        criar_produto('Barata', 1000)
+        criar_produto('PC Gamer', 500, categoria='PC')
+        criar_produto('Antiga', 100, dias=8)
+
+        self.assertEqual(self.nomes(), ['Barata', 'Cara'])
+
+    def test_filtros(self):
+        criar_produto('Placa RTX 4060', 2000)
+        criar_produto('Placa RTX 5060', 3000, loja='TB')
+        criar_produto('PC RTX 4060', 7000, categoria='PC')
+        criar_produto('Placa RTX 3060', 1000, dias=20)
+
+        self.assertEqual(self.nomes(q='4060 placa'), ['Placa RTX 4060'])
+        self.assertEqual(self.nomes(loja='TB'), ['Placa RTX 5060'])
+        self.assertEqual(self.nomes(categoria='PC'), ['PC RTX 4060'])
+        self.assertEqual(self.nomes(categoria='todas'), ['Placa RTX 4060', 'Placa RTX 5060', 'PC RTX 4060'])
+        self.assertEqual(self.nomes(dias='30')[0], 'Placa RTX 3060')
+
+    def test_ordena_por_maior_desconto(self):
+        criar_produto('Sem desconto', 100)
+        criar_produto('Dez por cento', 900, preco_original=1000)
+        criar_produto('Metade', 1000, preco_original=2000)
+
+        self.assertEqual(self.nomes(ordem='desconto'), ['Metade', 'Dez por cento', 'Sem desconto'])
+
+    def test_filtro_invalido_usa_o_padrao(self):
+        criar_produto()
+
+        self.assertEqual(self.nomes(loja='XX', dias='abc', ordem='?', page='999'), ['RTX 4060'])
+
+    def test_preco_em_formato_brasileiro(self):
+        criar_produto(preco=Decimal('3540.49'), preco_original=4000)
+
+        resposta = self.client.get(reverse('painel'))
+
+        self.assertContains(resposta, '3.540,49')
+        self.assertContains(resposta, '11% de desconto')
+
+    def test_sem_nenhum_registro_ensina_a_buscar(self):
+        self.assertContains(self.client.get(reverse('painel')), 'buscar_precos')
+
+    def test_filtro_sem_resultado_oferece_limpar(self):
+        criar_produto()
+
+        self.assertContains(self.client.get(reverse('painel'), {'q': 'xyz'}), 'Limpar filtros')
+
+
+class HistoricoTests(TestCase):
+    def test_mostra_as_coletas_do_mesmo_anuncio(self):
+        criar_produto(preco=2500, dias=3)
+        atual = criar_produto(preco=2000)
+        criar_produto('Outra', 10)
+
+        resposta = self.client.get(reverse('historico', args=[atual.pk]))
+
+        self.assertEqual([p.preco_atual for p in resposta.context['coletas']], [2000, 2500])
+        self.assertEqual(resposta.context['menor'].preco_atual, 2000)
+        self.assertIn('plotly', resposta.context['grafico'].lower())
+
+    def test_uma_coleta_nao_tem_grafico(self):
+        produto = criar_produto()
+
+        resposta = self.client.get(reverse('historico', args=[produto.pk]))
+
+        self.assertEqual(resposta.context['grafico'], '')
+
+    def test_produto_inexistente(self):
+        self.assertEqual(self.client.get(reverse('historico', args=[999])).status_code, 404)

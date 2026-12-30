@@ -26,6 +26,13 @@ class Produto(models.Model):
     score = models.FloatField(default=0.0)
     data_coleta = models.DateTimeField(auto_now_add=True)
 
+    @property
+    def desconto(self):
+        """Desconto em % inteiro, ou 0 quando não há."""
+        if not self.preco_original or self.preco_original <= self.preco_atual:
+            return 0
+        return round((1 - self.preco_atual / self.preco_original) * 100)
+
     def __str__(self):
         return f"{self.nome} - {self.loja}"
 

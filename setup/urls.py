@@ -17,6 +17,10 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
+from tracker import views
+
 urlpatterns = [
+    path('', views.painel, name='painel'),
+    path('produto/<int:pk>/', views.historico, name='historico'),
     path('admin/', admin.site.urls),
 ]
