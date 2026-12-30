@@ -50,6 +50,7 @@ class Command(BaseCommand):
                     score=r['score'],
                     importado=r.get('importado', False),
                     imposto=r.get('imposto', 0),
+                    frete_a_conferir=r.get('frete_a_conferir', False),
                 )
                 for r in resultados
             ]

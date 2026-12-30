@@ -221,6 +221,11 @@ class ImpostosTests(SimpleTestCase):
             get.return_value.json.return_value = {'value': [{'cotacaoVenda': 6.14}]}
             self.assertEqual(impostos.cotacao_dolar(), 6.14)
 
+        # O Banco Central responde com erro 400 se o espaço vier como "+".
+        url = get.call_args.args[0]
+        self.assertIn('dataHoraCotacao%20desc', url)
+        self.assertNotIn('+', url)
+
     def test_sem_cotacao_da_erro(self):
         with patch('impostos.requests.get') as get:
             get.return_value.json.return_value = {'value': []}
@@ -283,9 +288,30 @@ class AliExpressTests(SimpleTestCase):
             self.item('MAXSUN RTX 4070 4060TI 4060 3060 3060TI 3050 3070', 1965.80, codigo='1'),
             self.item('Placa de Vídeo Geforce RTX 4060, Design 4060/4070/4080', codigo='2'),
             self.item('Placa de Vídeo RTX 4060 Ti 8GB/16GB', codigo='3'),
+            self.item('RTX 4060 4060Ti 8G 16G', codigo='4'),
         ])
 
         self.assertEqual([p['nome'] for p in produtos], ['Placa de Vídeo RTX 4060 Ti 8GB/16GB'])
+
+    def test_ignora_usados(self):
+        produtos = self.buscar([
+            self.item('Placa de vídeo usada, RTX 4060 VENTUS', codigo='1'),
+            self.item('RTX 4060 Eagle OC, produtos usados, sem reembolso', codigo='2'),
+            self.item('RTX 4060 usada para jogos', codigo='3'),
+        ])
+
+        self.assertEqual([p['nome'] for p in produtos], ['RTX 4060 usada para jogos'])
+
+    def test_frete_a_conferir(self):
+        gratis = self.item('RTX 4060 A', codigo='1')
+        gratis['sellingPoints'] = [{'sellingPointTagId': 'm0000376'}]
+        pago = self.item('RTX 4060 B', codigo='2')
+
+        produtos = self.buscar([gratis, pago], [self.item('RTX 4060 C', origem='BR', codigo='3')])
+
+        self.assertEqual(
+            {p['nome'][-1]: p['frete_a_conferir'] for p in produtos}, {'A': False, 'B': True, 'C': True},
+        )
 
     def test_ignora_preco_em_outra_moeda(self):
         self.assertEqual(self.buscar([self.item('RTX 4060', moeda='USD')]), [])
@@ -366,6 +392,7 @@ class ClassificarTests(SimpleTestCase):
             'Tarjeta Gráfica Msi Gaming Geforce Rtx 4060 8 Gb Gddr6',
             'Placa Gráfica Abovetop RTX 4060 8GB Baixo Perfil, para Mini PC',
             'Placa de Vídeo RTX 4060 com dissipador de calor e refrigeração a água',
+            'Memória DDR4 16GB para notebook',
             'Kit Memória Kingston Fury 16GB (2x8GB) DDR4 com dissipador de calor',
             'Edição Para Fundadores Da Nvidia Geforce Rtx 4060 Ti',
         ],
@@ -378,6 +405,7 @@ class ClassificarTests(SimpleTestCase):
         ],
         'NOTEBOOK': [
             'Notebook Gamer MSI Thin A15 Amd Ryzen 7-7735hs, 16gb Ram, GeForce Rtx 4060',
+            'Edição 2025 AS-US TIANXUAN 6 PRO Laptops para jogos RTX 5060',
         ],
         'ACESSORIO': [
             'Bolsa De Armazenamento Rígido Para Caixa Rtx4060 Rtx4070i Rt',
@@ -387,6 +415,7 @@ class ClassificarTests(SimpleTestCase):
             'Suporte de placa gráfica de alumínio anodizado para 6090, White',
             'Conjunto de Refrigeração Personalizado para MSI RTX 4060 Dissipador',
             'Bykski GPU Block RTX 4060 Ti Ultra W Refrigeração a água',
+            'Kit de Upgrade de GPU de Baixo Perfil V40 com RTX 4060 e Fonte de 300W',
             'Compatível com Colorful iGame RTX 4060 Ti conjunto de dissipador de calor',
         ],
     }
@@ -413,7 +442,7 @@ class BuscarPrecosTests(TestCase):
         self.scraper.scraping_pichau.return_value = [resultado('PC')]
         self.scraper.scraping_amazon.return_value = [resultado('AM')]
         self.scraper.scraping_aliexpress.return_value = [
-            dict(resultado('AE', 5342.95), importado=True, imposto=2556.34),
+            dict(resultado('AE', 5342.95), importado=True, imposto=2556.34, frete_a_conferir=True),
         ]
 
     def rodar(self, *args):
@@ -439,6 +468,7 @@ class BuscarPrecosTests(TestCase):
         importado = Produto.objects.get(loja='AE')
         self.assertTrue(importado.importado)
         self.assertEqual(importado.imposto, Decimal('2556.34'))
+        self.assertTrue(importado.frete_a_conferir)
         self.assertFalse(Produto.objects.get(loja='KB').importado)
 
     def test_grava_categoria(self):
@@ -543,6 +573,17 @@ class PainelTests(TestCase):
         self.assertContains(self.client.get(reverse('painel')), 'R$ 900,00 de imposto estimado')
         self.assertEqual(self.nomes(), ['De fora', 'Nacional'])
         self.assertEqual(self.nomes(nacional='on'), ['Nacional'])
+
+    def test_frete_a_conferir_fica_fora_do_destaque_e_no_fim(self):
+        # Já houve placa de R$ 3.596 com frete de R$ 8.304.
+        criar_produto('Frete desconhecido', 1000, loja='AE', frete_a_conferir=True)
+        criar_produto('Segura', 3000)
+
+        resposta = self.client.get(reverse('painel'))
+
+        self.assertEqual(resposta.context['melhor'].nome, 'Segura')
+        self.assertEqual([p.nome for p in resposta.context['pagina']], ['Segura', 'Frete desconhecido'])
+        self.assertContains(resposta, 'Frete não incluído')
 
     def test_filtro_invalido_usa_o_padrao(self):
         criar_produto()

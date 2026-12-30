@@ -24,6 +24,8 @@ class Produto(models.Model):
     # Nos importados, preco_atual já inclui este imposto estimado.
     importado = models.BooleanField(default=False)
     imposto = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # A busca avisou que o frete não é grátis, sem dizer o valor.
+    frete_a_conferir = models.BooleanField(default=False)
     loja = models.CharField(max_length=50, choices=LOJAS_CHOICES)
     link = models.URLField(max_length=1000)
     imagem = models.URLField(max_length=1000, null=True, blank=True)

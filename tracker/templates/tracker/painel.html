@@ -16,7 +16,7 @@
     <h1>Menor preço</h1>
     <a class="nome" href="{% url 'historico' melhor.pk %}">{{ melhor.nome }}</a>
     <p>{{ melhor.get_loja_display }}, visto em {{ melhor.data_coleta|date:"d/m/Y" }}. <a class="text-reset" href="{{ melhor.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a></p>
-    {% if melhor.importado %}<p>Importado: inclui R$ {{ melhor.imposto }} de imposto estimado, sem frete</p>{% endif %}
+    {% if melhor.importado %}<p>Importado: inclui R$ {{ melhor.imposto }} de imposto estimado</p>{% endif %}
   </div>
   <div class="preco"><small>R$</small> {{ melhor.preco_atual }}</div>
 </section>
@@ -49,7 +49,8 @@
     <div class="info">
       <a class="nome" href="{% url 'historico' produto.pk %}">{{ produto.nome }}</a>
       <div class="apoio">{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y" }}</div>
-      {% if produto.importado %}<div class="apoio">Importado: inclui R$ {{ produto.imposto }} de imposto estimado, sem frete</div>{% endif %}
+      {% if produto.importado %}<div class="apoio">Importado: inclui R$ {{ produto.imposto }} de imposto estimado</div>{% endif %}
+      {% if produto.frete_a_conferir %}<div class="apoio">Frete não incluído: confira na loja</div>{% endif %}
     </div>
     <div class="valor">
       <div class="preco"><small>R$</small> {{ produto.preco_atual }}</div>

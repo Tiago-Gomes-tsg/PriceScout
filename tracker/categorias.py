@@ -15,8 +15,9 @@ PRIMEIRA_PALAVRA = {
     'placa': 'PECA',
     'placas': 'PECA',
 }
-# Peças de refrigeração feitas para uma placa de vídeo.
-REFRIGERACAO = re.compile(r'gpu block|water block|dissipador|refrigeração')
+# Peças feitas para uma placa de vídeo, sem a placa.
+PARA_PLACA = re.compile(r'gpu block|water block|dissipador|refrigeração|kit de upgrade de gpu')
+NOTEBOOK = re.compile(r'(?<!para )\b(?:notebooks?|laptops?)\b')
 PLACA_DE_VIDEO = re.compile(r'\b(?:rtx|gtx|rx|gpu)')
 
 
@@ -28,6 +29,8 @@ def classificar(nome: str) -> str:
         return PRIMEIRA_PALAVRA[palavra.group()]
     if nome.startswith('mini pc'):
         return 'PC'
-    if REFRIGERACAO.search(nome) and PLACA_DE_VIDEO.search(nome):
+    if NOTEBOOK.search(nome):
+        return 'NOTEBOOK'
+    if PARA_PLACA.search(nome) and PLACA_DE_VIDEO.search(nome):
         return 'ACESSORIO'
     return 'PECA'

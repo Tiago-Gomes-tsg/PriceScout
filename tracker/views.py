@@ -15,7 +15,8 @@ from .forms import FiltroForm
 from .models import Produto
 
 ORDENACAO = {
-    'preco': ['preco_atual', 'pk'],
+    # Sem o frete, o preço não é comparável: esses anúncios vão para o fim.
+    'preco': ['frete_a_conferir', 'preco_atual', 'pk'],
     'desconto': [F('fracao').asc(nulls_last=True), 'preco_atual'],
     'recentes': ['-data_coleta', 'preco_atual'],
 }
@@ -53,7 +54,8 @@ def painel(request):
     return render(request, 'tracker/painel.html', {
         'form': FiltroForm(initial=filtros),
         'pagina': pagina,
-        'melhor': produtos.order_by('preco_atual', 'pk').first(),
+        # O frete pode custar mais que a peça, então sem ele não dá para dizer que é o menor.
+        'melhor': produtos.filter(frete_a_conferir=False).order_by('preco_atual', 'pk').first(),
         'banco_vazio': not Produto.objects.exists(),
         'parametros': parametros.urlencode(),
         'espaco_fotos': fotos.espaco_ocupado(),

@@ -5,6 +5,7 @@ de importação; acima, 60% com desconto de US$ 30. O ICMS incide sobre o total 
 varia de 17% a 20% conforme o estado; aqui se usa o maior.
 """
 from datetime import date, timedelta
+from urllib.parse import quote, urlencode
 
 import requests
 
@@ -22,14 +23,16 @@ BANCO_CENTRAL = (
 def cotacao_dolar():
     """Última cotação de venda do dólar publicada pelo Banco Central."""
     hoje = date.today()
-    resposta = requests.get(BANCO_CENTRAL, timeout=15, params={
+    parametros = {
         # Sem cotação em fins de semana e feriados, por isso o intervalo.
         '@i': f"'{hoje - timedelta(days=10):%m-%d-%Y}'",
         '@f': f"'{hoje:%m-%d-%Y}'",
         '$top': 1,
         '$orderby': 'dataHoraCotacao desc',
         '$format': 'json',
-    })
+    }
+    # O serviço só aceita espaço como %20, e o requests enviaria "+".
+    resposta = requests.get(f'{BANCO_CENTRAL}?{urlencode(parametros, quote_via=quote)}', timeout=15)
     resposta.raise_for_status()
     cotacoes = resposta.json()['value']
     if not cotacoes:

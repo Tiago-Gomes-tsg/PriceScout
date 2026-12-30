@@ -26,6 +26,7 @@ class Produto(TypedDict):
     imagem: str
     importado: NotRequired[bool]
     imposto: NotRequired[float]
+    frete_a_conferir: NotRequired[bool]
 
 class HardwareScraper:
     def __init__(self) -> None:
@@ -401,13 +402,16 @@ class HardwareScraper:
                         continue
 
                     # Com vários modelos no título, o preço é o do mais barato deles.
-                    modelos = set(re.findall(r'(?<!\d)(?:[2-9]0[5-9]0|16[1-6]0)(?!\d)', nome))
-                    if len(modelos) > 1:
+                    modelos = re.findall(r'(?<!\d)([2-9]0[5-9]0|16[1-6]0)(?!\d)\s*(ti\b|super\b)?', nome.lower())
+                    if len(set(modelos)) > 1:
+                        continue
+                    if re.search(r'\busad[ao]s?\b(?! para)', nome.lower()):
                         continue
 
                     preco = float(venda['minPrice'])
                     envio = json.loads(unquote(anuncio['trace']['pdpParams']['pdp_cdi']))
                     importado = envio['shipFrom'] != 'BR'
+                    selos = [s.get('sellingPointTagId') for s in anuncio.get('sellingPoints') or []]
                     preco_atual = com_imposto(preco, dolar) if importado else preco
 
                     if preco > 0:
@@ -419,7 +423,9 @@ class HardwareScraper:
                             'link': f"https://pt.aliexpress.com/item/{anuncio['productId']}.html",
                             'imagem': f"https:{anuncio['image']['imgUrl']}_480x480q75.jpg_.avif",
                             'importado': importado,
-                            'imposto': round(preco_atual - preco, 2)
+                            'imposto': round(preco_atual - preco, 2),
+                            # Este selo é o "Frete grátis"; o valor do frete só aparece no anúncio.
+                            'frete_a_conferir': 'm0000376' not in selos
                         })
                 except Exception:
                     continue
