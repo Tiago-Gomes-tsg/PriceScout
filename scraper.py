@@ -54,6 +54,8 @@ class HardwareScraper:
                 apenas_numeros = apenas_numeros.replace('.', '').replace(',', '.')
             elif ',' in apenas_numeros:
                 apenas_numeros = apenas_numeros.replace(',', '.')
+            elif re.fullmatch(r'\d{1,3}(\.\d{3})+', apenas_numeros):
+                apenas_numeros = apenas_numeros.replace('.', '')
                 
             return float(apenas_numeros)
         except:
@@ -67,18 +69,26 @@ class HardwareScraper:
         if not resultados_brutos:
             return []
             
-        df = pd.DataFrame(resultados_brutos)
+        df = pd.DataFrame(resultados_brutos).drop_duplicates(subset='link')
         palavras_busca = self._normalizar(item_busca).split()
+
+        def padrao_modelo(termo):
+            """Aceita '5600 x' para '5600x', mas não '5600xt' nem '15600x'."""
+            partes = re.findall(r'\d+|[^\W\d]+|[\W_]+', termo)
+            inicio = r'(?<!\d)' if termo[0].isdigit() else ''
+            fim = r'(?!\d)' if termo[-1].isdigit() else r'(?![a-z])'
+            return inicio + r'\s*'.join(re.escape(parte) for parte in partes) + fim
 
         def busca_relevante(nome_produto):
             nome_norm = self._normalizar(nome_produto)
             score = 0
             
             for p in palavras_busca:
-                if p.isdigit():
-                    pattern = fr'(?<!\d){p}(?!\d)'
-                    if re.search(pattern, nome_norm):
-                        score += 5
+                if any(c.isdigit() for c in p):
+                    # Termos com número identificam o modelo, então são obrigatórios.
+                    if not re.search(padrao_modelo(p), nome_norm):
+                        return 0
+                    score += 5
                 else:
                     if p in nome_norm:
                         score += 1
@@ -121,9 +131,6 @@ class HardwareScraper:
             anuncios = driver.find_elements(By.CLASS_NAME, "ui-search-result__wrapper")
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-                    
                 try:
                     nome = anuncio.find_element(By.CLASS_NAME, "poly-component__title").text
                     
@@ -137,10 +144,10 @@ class HardwareScraper:
                         texto = label.get_attribute("aria-label") or ""
                         valor = 0.0
                         
-                        match = re.search(r'(\d+)\s*reais(?:\s*com\s*(\d+))?', texto)
+                        match = re.search(r'([\d.]+)\s*reais(?:\s*com\s*(\d+))?', texto)
                         if match:
-                            reais = match.group(1)
-                            centavos = match.group(2) if match.group(2) else "00"
+                            reais = match.group(1).replace('.', '')
+                            centavos = (match.group(2) or "0").zfill(2)
                             valor = float(f"{reais}.{centavos}")
                         
                         if valor > 0:
@@ -180,23 +187,23 @@ class HardwareScraper:
         try:
             driver.get(url)
             wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "article.productCard")))
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'main a[href^="/produto/"]')))
             
             driver.execute_script("window.scrollTo(0, 500);")
             time.sleep(2)
 
-            anuncios = driver.find_elements(By.CSS_SELECTOR, "article.productCard")
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'main a[href^="/produto/"]')
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-                    
                 try:
-                    nome = anuncio.find_element(By.CSS_SELECTOR, "span.nameCard").text
+                    nome = anuncio.find_element(By.CSS_SELECTOR, "span.line-clamp-2").text
 
-                    preco_atual = self._limpar_preco(anuncio.find_element(By.CSS_SELECTOR, "span.priceCard").text)
-                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, "span.oldPriceCard")
-                    preco_original = self._limpar_preco(tags_old[0].text) if tags_old else preco_atual
+                    # O primeiro span traz só "R$"; o valor vem no seguinte.
+                    precos = anuncio.find_elements(By.CSS_SELECTOR, "span.text-base.font-semibold")
+                    preco_atual = next((v for v in (self._limpar_preco(p.text) for p in precos) if v > 0), 0.0)
+                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, "span.line-through")
+                    texto_old = tags_old[0].text.strip() if tags_old else ""
+                    preco_original = self._limpar_preco(texto_old) if texto_old else preco_atual
 
                     if preco_atual > 0:
                         resultados.append({
@@ -204,8 +211,8 @@ class HardwareScraper:
                             'preco_original': preco_original,
                             'preco_atual': preco_atual,
                             'loja': 'KB',
-                            'link': anuncio.find_element(By.CSS_SELECTOR, "a.productLink").get_attribute("href"),
-                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img.imageCard").get_attribute("src")
+                            'link': anuncio.get_attribute("href"),
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
                         })
                 except Exception:
                     continue
@@ -234,15 +241,13 @@ class HardwareScraper:
             anuncios = driver.find_elements(By.CLASS_NAME, "product-item")
 
             for anuncio in anuncios:
-                if len(resultados) >= 10:
-                    break
-
                 try:
                     nome = anuncio.find_element(By.CLASS_NAME, "product-item__name").text
 
                     preco_atual = self._limpar_preco(anuncio.find_element(By.CLASS_NAME, "product-item__new-price").text)
-                    tags_old = anuncio.find_element(By.CLASS_NAME, "product-item__old-price").text.strip()
-                    preco_original = self._limpar_preco(tags_old) if tags_old else preco_atual
+                    tags_old = anuncio.find_elements(By.CLASS_NAME, "product-item__old-price")
+                    texto_old = tags_old[0].text.strip() if tags_old else ""
+                    preco_original = self._limpar_preco(texto_old) if texto_old else preco_atual
 
                     if preco_atual > 0:
                         resultados.append({
@@ -252,6 +257,98 @@ class HardwareScraper:
                             'loja': 'TB',
                             'link': anuncio.find_element(By.CLASS_NAME, "product-item__image").get_attribute("href"),
                             'imagem': anuncio.find_element(By.TAG_NAME, "img").get_attribute("src")
+                        })
+                except Exception:
+                    continue
+
+            return self.processar_resultados(resultados, item)
+
+        finally:
+            driver.quit()
+
+    def scraping_pichau(self, item: str) -> list[Produto]:
+        """Realiza busca na Pichau, extrai dados básicos e processa relevância."""
+        busca = quote(item)
+        url = f"https://www.pichau.com.br/search?q={busca}"
+        driver = self._iniciar_driver()
+
+        resultados = []
+
+        try:
+            driver.get(url)
+            wait = WebDriverWait(driver, 10)
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'a[data-cy="list-product"]')))
+
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'a[data-cy="list-product"]')
+
+            for anuncio in anuncios:
+                try:
+                    nome = anuncio.find_element(By.CSS_SELECTOR, "h2").text
+
+                    # O início das classes é gerado pelo site; só o final é estável.
+                    preco_atual = self._limpar_preco(anuncio.find_element(By.CSS_SELECTOR, 'div[class$="-price_vista"]').text)
+                    tags_old = anuncio.find_elements(By.CSS_SELECTOR, '[class*="price_from"] span')
+                    preco_original = self._limpar_preco(tags_old[0].text) if tags_old else preco_atual
+
+                    if preco_atual > 0:
+                        resultados.append({
+                            'nome': nome,
+                            'preco_original': preco_original,
+                            'preco_atual': preco_atual,
+                            'loja': 'PC',
+                            'link': anuncio.get_attribute("href"),
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
+                        })
+                except Exception:
+                    continue
+
+            return self.processar_resultados(resultados, item)
+
+        finally:
+            driver.quit()
+
+    def scraping_amazon(self, item: str) -> list[Produto]:
+        """Realiza busca na Amazon, extrai dados básicos e processa relevância."""
+        busca = quote(item)
+        url = f"https://www.amazon.com.br/s?k={busca}"
+        driver = self._iniciar_driver()
+
+        resultados = []
+
+        def ler_preco(anuncio, seletor):
+            # Esses textos ficam fora da tela, então .text viria vazio.
+            tags = anuncio.find_elements(By.CSS_SELECTOR, f'[data-cy="price-recipe"] {seletor} .a-offscreen')
+            return self._limpar_preco(tags[0].get_attribute("textContent")) if tags else 0.0
+
+        try:
+            driver.get(url)
+            wait = WebDriverWait(driver, 10)
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')))
+
+            anuncios = driver.find_elements(By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')
+
+            for anuncio in anuncios:
+                try:
+                    nome = anuncio.find_element(By.CSS_SELECTOR, '[data-cy="title-recipe"] h2').text
+
+                    preco_atual = ler_preco(anuncio, '.a-price[data-a-size="xl"]')
+                    preco_original = ler_preco(anuncio, '.a-price[data-a-strike="true"]')
+                    parcela = ler_preco(anuncio, '.a-price[data-a-size="b"]:not([data-a-strike])')
+
+                    # O preço riscado às vezes é só o total parcelado, não um desconto.
+                    if parcela > 0:
+                        vezes = round(preco_original / parcela)
+                        if abs(preco_original - vezes * parcela) <= 0.01 * vezes:
+                            preco_original = 0.0
+
+                    if preco_atual > 0:
+                        resultados.append({
+                            'nome': nome,
+                            'preco_original': preco_original or preco_atual,
+                            'preco_atual': preco_atual,
+                            'loja': 'AM',
+                            'link': f"https://www.amazon.com.br/dp/{anuncio.get_attribute('data-asin')}",
+                            'imagem': anuncio.find_element(By.CSS_SELECTOR, "img").get_attribute("src")
                         })
                 except Exception:
                     continue
