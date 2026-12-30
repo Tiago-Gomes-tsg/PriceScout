@@ -46,6 +46,7 @@ a { color: var(--azul); }
 }
 .oferta:last-child { border-bottom: 0; }
 .oferta img { width: 72px; height: 72px; object-fit: contain; }
+.sem-foto { width: 72px; height: 72px; display: grid; place-items: center; text-align: center; font-size: .85rem; color: var(--apoio); background: var(--fundo); }
 .oferta .nome { color: var(--tinta); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .oferta .nome:hover { text-decoration: underline; }
 .oferta .valor { text-align: right; }
@@ -61,7 +62,7 @@ a { color: var(--azul); }
   .btn-buscar { width: 100%; }
   .etiqueta { grid-template-columns: 1fr; }
   .oferta { grid-template-columns: 56px 1fr auto; padding: .9rem 1rem; }
-  .oferta img { width: 56px; height: 56px; grid-row: span 2; align-self: start; }
+  .oferta img, .sem-foto { width: 56px; height: 56px; grid-row: span 2; align-self: start; }
   .oferta .info { grid-column: 2 / -1; }
   .oferta .valor { grid-column: 2; text-align: left; }
 }

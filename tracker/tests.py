@@ -7,16 +7,21 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from django.contrib import admin
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase, TestCase
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 from selenium.common.exceptions import NoSuchElementException
 
 from scraper import HardwareScraper
+from tracker import fotos
 from tracker.categorias import classificar
 from tracker.models import Produto
+from tracker.views import desenhar_grafico
 
 
 class ElementoFalso:
@@ -457,6 +462,15 @@ class HistoricoTests(TestCase):
         self.assertEqual(resposta.context['menor'].preco_atual, 2000)
         self.assertIn('plotly', resposta.context['grafico'].lower())
 
+    def test_eixo_com_preco_igual_tem_folga(self):
+        coletas = [criar_produto(preco=7892, dias=1), criar_produto(preco=7892)]
+
+        with patch('tracker.views.go.Figure.update_layout') as layout:
+            desenhar_grafico(coletas)
+
+        inicio, fim = layout.call_args.kwargs['yaxis']['range']
+        self.assertGreater(fim - inicio, 100)
+
     def test_uma_coleta_nao_tem_grafico(self):
         produto = criar_produto()
 
@@ -472,6 +486,7 @@ class FotosTests(TestCase):
     URL = 'https://images.kabum.com.br/1.jpg'
 
     def setUp(self):
+        cache.clear()
         pasta = TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.fotos = Path(pasta.name) / 'fotos'
@@ -498,7 +513,7 @@ class FotosTests(TestCase):
         self.abrir()
         resposta = self.abrir()
 
-        self.assertEqual(b''.join(resposta.streaming_content), b'foto')
+        self.assertEqual(resposta.content, b'foto')
         self.assertEqual(resposta['Content-Type'], 'image/jpeg')
         self.assertEqual(self.get.call_count, 1)
 
@@ -519,14 +534,42 @@ class FotosTests(TestCase):
         ]
         for caso in casos:
             with self.subTest(caso=list(caso)):
+                cache.clear()
                 self.responder(**caso)
-                self.assertEqual(self.abrir().status_code, 404)
+                self.assertRedirects(self.abrir(), self.URL, fetch_redirect_response=False)
                 self.assertEqual(self.arquivos(), [])
 
     def test_loja_fora_do_ar(self):
         self.get.side_effect = requests.ConnectionError
 
-        self.assertEqual(self.abrir().status_code, 404)
+        self.assertRedirects(self.abrir(), self.URL, fetch_redirect_response=False)
+
+    def test_nao_insiste_no_download_que_falhou(self):
+        self.responder(status=403)
+        self.abrir()
+        self.abrir()
+
+        self.assertEqual(self.get.call_count, 1)
+
+    def test_mesma_foto_baixada_ao_mesmo_tempo(self):
+        # No Windows, trocar um arquivo aberto por outro pedido dá PermissionError.
+        def outro_pedido_chegou_antes(origem, destino):
+            Path(destino).write_bytes(b'foto')
+            raise PermissionError
+
+        with patch('tracker.fotos.os.replace', side_effect=outro_pedido_chegou_antes):
+            resposta = self.abrir()
+
+        self.assertEqual(resposta.content, b'foto')
+        self.assertEqual(len(self.arquivos()), 1)
+
+    def test_limpar_pula_foto_em_uso(self):
+        self.abrir()
+
+        with patch('tracker.fotos.Path.unlink', side_effect=PermissionError):
+            resposta = self.client.post(reverse('limpar_fotos'), follow=True)
+
+        self.assertContains(resposta, 'Algumas fotos estavam em uso')
 
     def test_limpar_apaga_so_as_fotos(self):
         self.abrir()
@@ -540,6 +583,11 @@ class FotosTests(TestCase):
         self.assertEqual(Produto.objects.count(), 1)
         self.assertContains(resposta, 'Fotos apagadas')
 
+    def test_espaco_ignora_arquivo_que_sumiu(self):
+        # Um download em andamento renomeia o arquivo temporário entre a listagem e a leitura.
+        with patch('tracker.fotos.arquivos', return_value=[self.fotos / 'sumiu']):
+            self.assertEqual(fotos.espaco_ocupado(), 0)
+
     def test_limpar_exige_post(self):
         self.abrir()
 
@@ -551,3 +599,22 @@ class FotosTests(TestCase):
         self.abrir()
 
         self.assertContains(self.client.get(reverse('painel')), '2,0\xa0KB')
+
+
+class MigracaoLinksTests(TransactionTestCase):
+    def test_remove_rastreio_dos_links_antigos(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([('tracker', '0005_produto_categoria')])
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(
+            MigrationExecutor(connection).loader.graph.leaf_nodes()))
+        antigo = executor.loader.project_state([('tracker', '0005_produto_categoria')]).apps.get_model('tracker', 'Produto')
+        for link in ['https://ml/1#a=1', 'https://ml/1#a=2', 'https://kb/2']:
+            antigo.objects.create(nome='x', preco_atual=1, loja='ML', link=link)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([('tracker', '0006_links_sem_rastreio')])
+
+        self.assertEqual(
+            sorted(Produto.objects.values_list('link', flat=True)),
+            ['https://kb/2', 'https://ml/1', 'https://ml/1'],
+        )

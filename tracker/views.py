@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import F, FloatField, Max
 from django.db.models.functions import Cast
-from django.http import FileResponse, Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -59,25 +59,41 @@ def painel(request):
 
 
 def foto(request, pk):
-    caminho = fotos.obter(get_object_or_404(Produto, pk=pk).imagem)
-    if not caminho:
+    url = get_object_or_404(Produto, pk=pk).imagem
+    if not fotos.permitida(url):
         raise Http404
-    resposta = FileResponse(caminho.open('rb'))
+    try:
+        caminho = fotos.obter(url)
+        # Lê tudo de uma vez: no Windows, um arquivo aberto não pode ser apagado.
+        conteudo = caminho.read_bytes() if caminho else None
+    except OSError:
+        conteudo = None
+    if conteudo is None:
+        # Sem cópia local, o navegador tenta abrir a foto direto da loja.
+        return redirect(url)
+    resposta = HttpResponse(conteudo, content_type=fotos.TIPO_POR_EXTENSAO[caminho.suffix])
     resposta['Cache-Control'] = 'private, max-age=86400'
     return resposta
 
 
 @require_POST
 def limpar_fotos(request):
-    fotos.limpar()
-    messages.success(request, 'Fotos apagadas. Elas são baixadas de novo quando aparecerem no painel.')
+    if fotos.limpar():
+        messages.success(request, 'Fotos apagadas. Elas são baixadas de novo quando aparecerem no painel.')
+    else:
+        messages.warning(request, 'Algumas fotos estavam em uso e não foram apagadas. Limpe de novo em instantes.')
     return redirect('painel')
 
 
 def desenhar_grafico(coletas):
+    precos = [float(c.preco_atual) for c in coletas]
+    # A folga evita rótulos repetidos quando o preço quase não muda.
+    folga = max((max(precos) - min(precos)) * 0.15, max(precos) * 0.02)
+    centavos = max(precos) < 500
+    poucos_dias = coletas[-1].data_coleta - coletas[0].data_coleta < timedelta(days=5)
     figura = go.Figure(go.Scatter(
         x=[timezone.localtime(c.data_coleta) for c in coletas],
-        y=[float(c.preco_atual) for c in coletas],
+        y=precos,
         mode='lines+markers',
         line={'color': '#1d4ed8', 'width': 2, 'shape': 'hv'},
         marker={'size': 8},
@@ -86,8 +102,11 @@ def desenhar_grafico(coletas):
     figura.update_layout(
         height=320, margin={'l': 8, 'r': 8, 't': 8, 'b': 8}, separators=',.',
         paper_bgcolor='white', plot_bgcolor='white', font={'color': '#4a5468', 'size': 13},
-        xaxis={'tickformat': '%d/%m/%y', 'showgrid': False, 'automargin': True, 'nticks': 6},
-        yaxis={'tickprefix': 'R$ ', 'tickformat': ',.0f', 'gridcolor': '#e3e7ee', 'automargin': True, 'nticks': 5},
+        xaxis={'tickformat': '%d/%m %H:%M' if poucos_dias else '%d/%m/%y', 'showgrid': False, 'automargin': True, 'nticks': 6},
+        yaxis={
+            'tickprefix': 'R$ ', 'tickformat': ',.2f' if centavos else ',.0f', 'gridcolor': '#e3e7ee',
+            'automargin': True, 'nticks': 5, 'range': [min(precos) - folga, max(precos) + folga],
+        },
     )
     return figura.to_html(full_html=False, include_plotlyjs='cdn', config={'displayModeBar': False})
 

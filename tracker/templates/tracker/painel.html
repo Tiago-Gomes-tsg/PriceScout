@@ -43,7 +43,7 @@
 <ul class="ofertas">
   {% for produto in pagina %}
   <li class="oferta">
-    {% if produto.imagem %}<img src="{% url 'foto' produto.pk %}" alt="" loading="lazy">{% else %}<span></span>{% endif %}
+    {% if produto.imagem %}<img src="{% url 'foto' produto.pk %}" alt="" loading="lazy" onerror="this.outerHTML='&lt;span class=sem-foto&gt;Sem foto&lt;/span&gt;'">{% else %}<span class="sem-foto">Sem foto</span>{% endif %}
     <div class="info">
       <a class="nome" href="{% url 'historico' produto.pk %}">{{ produto.nome }}</a>
       <div class="apoio">{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y" }}</div>
@@ -73,7 +73,7 @@
 {% endif %}
 <form class="fotos" method="post" action="{% url 'limpar_fotos' %}">
   {% csrf_token %}
-  <span class="apoio">Fotos guardadas neste computador: {{ espaco_fotos|filesizeformat }}</span>
-  <button class="btn btn-outline-dark btn-sm" type="submit"{% if not espaco_fotos %} disabled{% endif %}>Limpar fotos</button>
+  <span class="apoio">Fotos guardadas neste computador{% if espaco_fotos %}: {{ espaco_fotos|filesizeformat }}{% endif %}</span>
+  <button class="btn btn-outline-dark btn-sm" type="submit">Limpar fotos</button>
 </form>
 {% endblock %}
