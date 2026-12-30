@@ -69,7 +69,7 @@ class HardwareScraper:
         if not resultados_brutos:
             return []
             
-        df = pd.DataFrame(resultados_brutos)
+        df = pd.DataFrame(resultados_brutos).drop_duplicates(subset='link')
         palavras_busca = self._normalizar(item_busca).split()
 
         def padrao_modelo(termo):

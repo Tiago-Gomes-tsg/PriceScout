@@ -94,10 +94,10 @@ class MercadoLivreTests(SimpleTestCase):
 
 
 class KabumTests(SimpleTestCase):
-    def cartao(self, nome, preco, antigo=''):
+    def cartao(self, nome, preco, antigo='', codigo=1):
         # Estrutura vista na página real em 30/12/2026.
         return ElementoFalso(
-            href='https://www.kabum.com.br/produto/1',
+            href=f'https://www.kabum.com.br/produto/{codigo}',
             filhos={
                 'span.line-clamp-2': [ElementoFalso(nome)],
                 'span.text-base.font-semibold': [ElementoFalso('R$'), ElementoFalso(preco)],
@@ -126,7 +126,7 @@ class KabumTests(SimpleTestCase):
         self.assertEqual(produto['preco_original'], 3540.49)
 
     def test_le_a_pagina_inteira(self):
-        produtos = self.buscar([self.cartao('RTX 4060', '3.540,49') for _ in range(15)])
+        produtos = self.buscar([self.cartao('RTX 4060', '3.540,49', codigo=n) for n in range(15)])
 
         self.assertEqual(len(produtos), 15)
 
@@ -196,7 +196,7 @@ class AmazonTests(SimpleTestCase):
 
 class RelevanciaTests(SimpleTestCase):
     def filtrar(self, busca, *nomes):
-        brutos = [dict(resultado('TB'), nome=nome) for nome in nomes]
+        brutos = [dict(resultado('TB'), nome=nome, link=nome) for nome in nomes]
         return {p['nome'] for p in criar_scraper().processar_resultados(brutos, busca)}
 
     def test_numero_do_modelo_e_obrigatorio(self):
@@ -204,6 +204,12 @@ class RelevanciaTests(SimpleTestCase):
             self.filtrar('rtx 4060', 'Asus RTX 5060', 'PCYES RTX 4060 8GB', 'Galax RTX4060Ti'),
             {'PCYES RTX 4060 8GB', 'Galax RTX4060Ti'},
         )
+
+    def test_anuncio_repetido_entra_uma_vez(self):
+        # A Amazon repete na lista o mesmo produto como patrocinado.
+        produtos = criar_scraper().processar_resultados([resultado('AM'), resultado('AM')], 'rtx 4060')
+
+        self.assertEqual(len(produtos), 1)
 
     def test_modelo_com_letra_e_obrigatorio(self):
         self.assertEqual(
