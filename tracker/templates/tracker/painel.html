@@ -2,6 +2,7 @@
 
 {% block conteudo %}
 {% for mensagem in messages %}<p class="aviso" role="status">{{ mensagem }}</p>{% endfor %}
+{% for pausa in pausas %}<p class="aviso">{{ pausa.nome }} está em pausa até {{ pausa.ate|date:"d/m H:i" }}, porque {{ pausa.motivo }}. Os preços já gravados continuam na lista.</p>{% endfor %}
 {% if banco_vazio %}
 <section class="vazio">
   <h1 class="h4">Nenhum preço gravado ainda</h1>

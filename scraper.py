@@ -28,6 +28,10 @@ class Produto(TypedDict):
     imposto: NotRequired[float]
     frete_a_conferir: NotRequired[bool]
 
+class LojaBloqueou(Exception):
+    """A loja recusou o acesso: erro, captcha ou exigência de login."""
+
+
 class HardwareScraper:
     def __init__(self) -> None:
         self.options = Options() #remover interface gráfica após uso teste
@@ -44,6 +48,37 @@ class HardwareScraper:
     def _iniciar_driver(self) -> webdriver:
         """Inicializa e retorna uma nova instância do WebDriver Firefox configurada."""
         return webdriver.Firefox(options = self.options ,service = self.service)
+
+    def _motivo_bloqueio(self, driver) -> str | None:
+        """Diz se a página aberta é um bloqueio da loja, e não uma busca vazia."""
+        status = driver.execute_script("return performance.getEntriesByType('navigation')[0]?.responseStatus")
+        if status in (401, 403, 429, 503):
+            return f"a loja respondeu com erro {status}"
+
+        endereco = driver.current_url.lower()
+        corpo = driver.find_elements(By.TAG_NAME, "body")
+        texto = f"{driver.title}\n{corpo[0].text if corpo else ''}".lower()
+        if re.search(r"captcha|/punish|/challenge", endereco) or re.search(
+            r"captcha|não sou um robô|not a robot|just a moment|um momento…|unusual traffic|tráfego incomum", texto
+        ):
+            return "a loja pediu uma verificação contra robôs"
+        if re.search(r"/login|/signin|account-verification", endereco) or re.search(
+            r"login necessário|faça login para continuar", texto
+        ):
+            return "a loja exigiu login"
+        if re.search(r"erro 403|access denied|acesso negado", texto):
+            return "a loja negou o acesso"
+        return None
+
+    def _esperar(self, driver, condicao, segundos: int = 10) -> None:
+        """Espera a lista de produtos e, se ela não vier, verifica se foi bloqueio."""
+        try:
+            WebDriverWait(driver, segundos).until(condicao)
+        except TimeoutException:
+            motivo = self._motivo_bloqueio(driver)
+            if motivo:
+                raise LojaBloqueou(motivo) from None
+            raise
 
     def _normalizar(self, texto: str) -> str:
         """Remove acentos e converte a string para minúsculas."""
@@ -135,8 +170,7 @@ class HardwareScraper:
 
         try:
             driver.get(url)
-            wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CLASS_NAME, "ui-search-result__wrapper")))
+            self._esperar(driver, EC.presence_of_element_located((By.CLASS_NAME, "ui-search-result__wrapper")))
             
             anuncios = driver.find_elements(By.CLASS_NAME, "ui-search-result__wrapper")
 
@@ -196,8 +230,7 @@ class HardwareScraper:
 
         try:
             driver.get(url)
-            wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'main a[href^="/produto/"]')))
+            self._esperar(driver, EC.presence_of_element_located((By.CSS_SELECTOR, 'main a[href^="/produto/"]')))
             
             driver.execute_script("window.scrollTo(0, 500);")
             time.sleep(2)
@@ -242,8 +275,7 @@ class HardwareScraper:
 
         try:
             driver.get(url)
-            wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CLASS_NAME, "product-item")))
+            self._esperar(driver, EC.presence_of_element_located((By.CLASS_NAME, "product-item")))
 
             driver.execute_script("window.scrollTo(0, 800);")
             time.sleep(2)
@@ -286,8 +318,7 @@ class HardwareScraper:
 
         try:
             driver.get(url)
-            wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'a[data-cy="list-product"]')))
+            self._esperar(driver, EC.presence_of_element_located((By.CSS_SELECTOR, 'a[data-cy="list-product"]')))
 
             anuncios = driver.find_elements(By.CSS_SELECTOR, 'a[data-cy="list-product"]')
 
@@ -332,8 +363,7 @@ class HardwareScraper:
 
         try:
             driver.get(url)
-            wait = WebDriverWait(driver, 10)
-            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')))
+            self._esperar(driver, EC.presence_of_element_located((By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')))
 
             anuncios = driver.find_elements(By.CSS_SELECTOR, 'div[data-component-type="s-search-result"]')
 
@@ -372,7 +402,7 @@ class HardwareScraper:
         """Abre uma busca e devolve os itens do JSON que vem na própria página."""
         marcador = '"itemList":{"content":'
         driver.get(url)
-        WebDriverWait(driver, 15).until(lambda d: marcador in d.page_source)
+        self._esperar(driver, lambda d: marcador in d.page_source, 15)
         pagina = driver.page_source
         itens, _ = json.JSONDecoder().raw_decode(pagina, pagina.index(marcador) + len(marcador))
         return itens
@@ -388,6 +418,7 @@ class HardwareScraper:
 
         try:
             itens = self._ler_aliexpress(driver, url)
+            time.sleep(5)
             try:
                 # Os produtos já no Brasil quase não aparecem na busca geral.
                 itens += self._ler_aliexpress(driver, f"{url}?shipFromCountry=BR")

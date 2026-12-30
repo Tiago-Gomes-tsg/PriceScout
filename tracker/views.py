@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import fotos
+from . import fotos, protecao
 from .forms import FiltroForm
 from .models import Produto
 
@@ -58,6 +58,7 @@ def painel(request):
         'melhor': produtos.filter(frete_a_conferir=False).order_by('preco_atual', 'pk').first(),
         'banco_vazio': not Produto.objects.exists(),
         'parametros': parametros.urlencode(),
+        'pausas': protecao.pausas().values(),
         'espaco_fotos': fotos.espaco_ocupado(),
     })
 

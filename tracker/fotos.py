@@ -35,6 +35,9 @@ def baixar(url):
     """Conteúdo e extensão da foto, ou None se a loja não entregar uma imagem."""
     try:
         with requests.get(url, timeout=10, stream=True, allow_redirects=False) as resposta:
+            if resposta.status_code in (403, 429):
+                # A loja não quer downloads: para de pedir fotos a este servidor por um dia.
+                cache.set(f'fotos-recusadas-{urlsplit(url).hostname}', True, 24 * 60 * 60)
             extensao = TIPOS.get(resposta.headers.get('Content-Type', '').split(';')[0].strip().lower())
             if resposta.status_code != 200 or not extensao:
                 return None
@@ -57,7 +60,7 @@ def obter(url):
 
     # Depois de uma falha, espera uma hora para não insistir com a loja.
     falhou = f'foto-falhou-{nome}'
-    if cache.get(falhou):
+    if cache.get(falhou) or cache.get(f'fotos-recusadas-{urlsplit(url).hostname}'):
         return None
     foto = baixar(url)
     if not foto:

@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 class Produto(models.Model):
     LOJAS_CHOICES = [
@@ -44,3 +45,21 @@ class Produto(models.Model):
 
     class Meta:
         ordering = ['-data_coleta', '-score']
+
+
+class Coleta(models.Model):
+    """Registro de cada acesso a uma loja, usado para controlar o ritmo das buscas."""
+    SITUACOES = [('ok', 'Concluída'), ('falhou', 'Falhou'), ('bloqueada', 'Bloqueada pela loja')]
+
+    loja = models.CharField(max_length=50, choices=Produto.LOJAS_CHOICES)
+    termo = models.CharField(max_length=200)
+    quando = models.DateTimeField(default=timezone.now)
+    situacao = models.CharField(max_length=10, choices=SITUACOES, default='falhou')
+    motivo = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['-quando']
+        indexes = [models.Index(fields=['loja', 'quando'])]
+
+    def __str__(self):
+        return f"{self.termo} - {self.loja}"

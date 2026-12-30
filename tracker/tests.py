@@ -21,10 +21,10 @@ from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
 import impostos
-from scraper import HardwareScraper
-from tracker import fotos
+from scraper import HardwareScraper, LojaBloqueou
+from tracker import fotos, protecao
 from tracker.categorias import classificar
-from tracker.models import Produto
+from tracker.models import Coleta, Produto
 from tracker.views import desenhar_grafico
 
 
@@ -53,8 +53,12 @@ class ElementoFalso:
     def get(self, url):
         pass
 
+    status = 200
+    title = ''
+    current_url = ''
+
     def execute_script(self, script):
-        pass
+        return self.status if 'responseStatus' in script else None
 
     def quit(self):
         pass
@@ -261,7 +265,7 @@ class AliExpressTests(SimpleTestCase):
 
     def buscar(self, geral, brasil=None):
         # Espera curta para a página sem lista não atrasar os testes.
-        with (patch('scraper.cotacao_dolar', return_value=6.14),
+        with (patch('scraper.cotacao_dolar', return_value=6.14), patch('scraper.time.sleep'),
               patch('scraper.WebDriverWait', lambda driver, _: WebDriverWait(driver, 0.05, 0.01))):
             return criar_scraper(PaginaAliExpress(geral, brasil)).scraping_aliexpress('rtx 4060')
 
@@ -379,6 +383,34 @@ def resultado(loja, preco=1800.0):
     }
 
 
+class BloqueioTests(SimpleTestCase):
+    def buscar(self, **pagina):
+        filhos = {'body': [ElementoFalso(pagina.pop('texto', ''))]}
+        falsa = ElementoFalso(filhos=filhos)
+        for nome, valor in pagina.items():
+            setattr(falsa, nome, valor)
+        with patch('scraper.WebDriverWait', lambda driver, _: WebDriverWait(driver, 0.02, 0.01)):
+            return criar_scraper(falsa).scraping_kabum('rtx 4060')
+
+    def test_reconhece_bloqueio(self):
+        casos = [
+            {'status': 403}, {'status': 429},
+            {'texto': 'Não é possível acessar a página (Erro 403)'},
+            {'texto': 'Login Necessário'},
+            {'texto': 'Digite os caracteres do CAPTCHA'},
+            {'title': 'Just a moment...'},
+            {'current_url': 'https://loja/punish?x5secdata=1'},
+            {'current_url': 'https://loja/gz/account-verification?go=busca'},
+        ]
+        for caso in casos:
+            with self.subTest(caso=caso), self.assertRaises(LojaBloqueou):
+                self.buscar(**caso)
+
+    def test_pagina_sem_produtos_nao_e_bloqueio(self):
+        with self.assertRaises(TimeoutException):
+            self.buscar(texto='Nenhum resultado. Entrar | Login | Carrinho')
+
+
 class ClassificarTests(SimpleTestCase):
     # Nomes de anúncios reais, coletados em 30/12/2026.
     CASOS = {
@@ -436,6 +468,7 @@ class BuscarPrecosTests(TestCase):
         patcher = patch('scraper.HardwareScraper', autospec=True)
         self.scraper = patcher.start().return_value
         self.addCleanup(patcher.stop)
+        self.sleep = self.enterContext(patch('tracker.protecao.time.sleep'))
         self.scraper.scraping_mercadolivre.return_value = [resultado('ML')]
         self.scraper.scraping_kabum.return_value = [resultado('KB', 1799.9)]
         self.scraper.scraping_terabyte.return_value = [resultado('TB')]
@@ -446,8 +479,8 @@ class BuscarPrecosTests(TestCase):
         ]
 
     def rodar(self, *args):
-        self.stderr = StringIO()
-        call_command('buscar_precos', *args, stdout=StringIO(), stderr=self.stderr)
+        self.stdout, self.stderr = StringIO(), StringIO()
+        call_command('buscar_precos', *args, stdout=self.stdout, stderr=self.stderr)
 
     def test_grava_resultados_de_todas_as_lojas(self):
         self.rodar('rtx 4060')
@@ -485,7 +518,7 @@ class BuscarPrecosTests(TestCase):
 
     def test_nova_busca_preserva_historico(self):
         self.rodar('rtx 4060')
-        self.rodar('rtx 4060')
+        self.rodar('rtx 4060', '--forcar')
 
         self.assertEqual(Produto.objects.filter(loja='KB').count(), 2)
 
@@ -501,6 +534,56 @@ class BuscarPrecosTests(TestCase):
 
         self.assertEqual(set(Produto.objects.values_list('loja', flat=True)), {'ML', 'TB', 'PC', 'AM', 'AE'})
         self.assertIn('KaBuM', self.stderr.getvalue())
+
+    def test_reaproveita_busca_recente(self):
+        self.rodar('rtx 4060', '--loja', 'KB')
+        self.rodar('  RTX   4060 ', '--loja', 'KB')
+
+        self.assertEqual(self.scraper.scraping_kabum.call_count, 1)
+        self.assertIn('já foi feita', self.stdout.getvalue())
+
+    def test_busca_antiga_e_refeita(self):
+        self.rodar('rtx 4060', '--loja', 'KB')
+        Coleta.objects.update(quando=timezone.now() - protecao.REAPROVEITA)
+        self.rodar('rtx 4060', '--loja', 'KB')
+
+        self.assertEqual(self.scraper.scraping_kabum.call_count, 2)
+
+    def test_espera_entre_acessos_a_mesma_loja(self):
+        self.rodar('rtx 4060', '--loja', 'KB', 'TB')
+        self.sleep.assert_not_called()
+
+        self.rodar('rtx 5060', '--loja', 'KB')
+
+        [segundos] = self.sleep.call_args.args
+        self.assertAlmostEqual(segundos, protecao.INTERVALO.total_seconds(), delta=5)
+
+    def test_limite_diario_por_loja(self):
+        for n in range(protecao.LIMITE_DIARIO):
+            Coleta.objects.create(loja='KB', termo=str(n))
+
+        with self.assertRaises(CommandError):
+            self.rodar('rtx 4060', '--loja', 'KB', '--forcar')
+
+        self.scraper.scraping_kabum.assert_not_called()
+
+    def test_loja_que_bloqueou_fica_em_pausa_mesmo_forcando(self):
+        self.scraper.scraping_kabum.side_effect = LojaBloqueou('a loja respondeu com erro 403')
+        self.rodar('rtx 4060')
+        self.scraper.scraping_kabum.reset_mock()
+
+        with self.assertRaises(CommandError):
+            self.rodar('rtx 5060', '--loja', 'KB', '--forcar')
+
+        self.scraper.scraping_kabum.assert_not_called()
+        self.assertIn('em pausa até', self.stderr.getvalue())
+        self.assertContains(self.client.get(reverse('painel')), 'KaBuM está em pausa até')
+
+        Coleta.objects.update(quando=timezone.now() - protecao.PAUSA)
+        self.scraper.scraping_kabum.side_effect = None
+        self.rodar('rtx 5060', '--loja', 'KB')
+        self.scraper.scraping_kabum.assert_called_once()
+        self.assertNotContains(self.client.get(reverse('painel')), 'está em pausa')
 
     def test_erro_quando_todas_as_lojas_falham(self):
         self.scraper.scraping_kabum.side_effect = RuntimeError('tempo esgotado')
@@ -707,6 +790,16 @@ class FotosTests(TestCase):
         self.abrir()
 
         self.assertEqual(self.get.call_count, 1)
+
+    def test_para_de_pedir_fotos_ao_servidor_que_recusou(self):
+        self.responder(status=403)
+        self.abrir('https://images.kabum.com.br/1.jpg')
+        self.abrir('https://images.kabum.com.br/2.jpg')
+        self.assertEqual(self.get.call_count, 1)
+
+        self.responder()
+        self.abrir('https://media.pichau.com.br/3.jpg')
+        self.assertEqual(self.get.call_count, 2)
 
     def test_mesma_foto_baixada_ao_mesmo_tempo(self):
         # No Windows, trocar um arquivo aberto por outro pedido dá PermissionError.
