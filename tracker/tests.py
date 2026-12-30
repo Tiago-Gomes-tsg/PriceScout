@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase
 from selenium.common.exceptions import NoSuchElementException
 
 from scraper import HardwareScraper
+from tracker.categorias import classificar
 from tracker.models import Produto
 
 
@@ -243,6 +244,47 @@ def resultado(loja, preco=1800.0):
     }
 
 
+class ClassificarTests(SimpleTestCase):
+    # Nomes de anúncios reais, coletados em 30/12/2026.
+    CASOS = {
+        'PECA': [
+            'Placa De Vídeo PCyes Nvidia Geforce RTX 4060, Gddr6, 8GB, 128-bit',
+            'Placa Gráfica RTX 4060 Ti 8GB GDDR6 para PC Gamer com Cooler',
+            'Placa Gráfica Gpu Rtx4060ti 8g Gddr6 128bit Suporte Para Jog',
+            'Placa Gráfica GT610 2GB 64bit Placa Gráfica de Computador Interface Multimídia',
+            'Placa de vídeo externa Khadas Mind Graphics RTX 4060 Ti GPU Desktop, para laptop',
+            'Asus Dual Geforce Rtx 4060 Ti Evo Oc Edition 8 Gb Gddr6',
+            'Tarjeta Gráfica Msi Gaming Geforce Rtx 4060 8 Gb Gddr6',
+            'Edição Para Fundadores Da Nvidia Geforce Rtx 4060 Ti',
+        ],
+        'PC': [
+            'PC Gamer Pichau Musa, Intel i3-14100F, GeForce RTX 5060 8GB, 16GB DDR4, SSD 480GB',
+            'Pc Gamer BluePC Intel Core I5 12400f 8gb Ddr4 Rtx 4060 8gb Ssd 960gb - Fonte 650w',
+            'PC IA DESIGNER Intel Ultra 5 245K / NVIDIA RTX 5060 TI 16GB / 32GB DDR5',
+            'Computador Gamer Certox Stream Amd Ryzen 5 4500 Geforce RTX 4060 16gb Ddr4',
+        ],
+        'NOTEBOOK': [
+            'Notebook Gamer MSI Thin A15 Amd Ryzen 7-7735hs, 16gb Ram, GeForce Rtx 4060',
+        ],
+        'ACESSORIO': [
+            'Bolsa De Armazenamento Rígido Para Caixa Rtx4060 Rtx4070i Rt',
+            'Capa rígida à prova de choque para RTX4060 / 4070i / 4080S / 4090 placa gráfica',
+            'Caixa de armazenamento para RTX4060/RTX4070i/RTX4080S/RTX4090 capa rígida',
+            'Estojo Leve De Absorção De Choque Para',
+            'Suporte de placa gráfica de alumínio anodizado para 6090, White',
+        ],
+    }
+
+    def test_nomes_reais(self):
+        for categoria, nomes in self.CASOS.items():
+            for nome in nomes:
+                with self.subTest(nome=nome):
+                    self.assertEqual(classificar(nome), categoria)
+
+    def test_nome_vazio_e_peca(self):
+        self.assertEqual(classificar(''), 'PECA')
+
+
 class BuscarPrecosTests(TestCase):
     def setUp(self):
         # O scraper real abre o Firefox e acessa as lojas.
@@ -271,6 +313,18 @@ class BuscarPrecosTests(TestCase):
         self.assertEqual(produto.preco_original, Decimal('2000.00'))
         self.assertEqual(produto.link, 'https://exemplo/KB')
         self.assertEqual(produto.score, 12.5)
+
+    def test_grava_categoria(self):
+        self.scraper.scraping_kabum.return_value = [
+            dict(resultado('KB'), nome='PC Gamer RTX 4060'), resultado('KB'),
+        ]
+
+        self.rodar('rtx 4060', '--loja', 'KB')
+
+        self.assertEqual(
+            set(Produto.objects.values_list('nome', 'categoria')),
+            {('PC Gamer RTX 4060', 'PC'), ('RTX 4060 KB', 'PECA')},
+        )
 
     def test_nova_busca_preserva_historico(self):
         self.rodar('rtx 4060')

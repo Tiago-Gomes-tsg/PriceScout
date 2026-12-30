@@ -31,4 +31,4 @@ O PriceScout é uma solução completa para monitoramento e análise de preços 
     python manage.py buscar_precos "rtx 4060" --loja KB TB
 
     Lojas: ML (Mercado Livre), KB (KaBuM), TB (Terabyte), PC (Pichau) e AM (Amazon). É preciso ter o Firefox instalado.
-    Para ver os preços gravados, crie um usuário com "python manage.py createsuperuser", rode "python manage.py runserver" e abra /admin.
+    Para ver os preços gravados, crie um usuário com "python manage.py createsuperuser", rode "python manage.py runserver" e abra /admin. Lá dá para filtrar por categoria (peça avulsa, PC montado, notebook ou acessório) e ordenar por preço.

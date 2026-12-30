@@ -1,6 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 import scraper
+from tracker.categorias import classificar
 from tracker.models import Produto
 
 BUSCAS = {
@@ -36,9 +37,10 @@ class Command(BaseCommand):
                 continue
 
             # Cada busca cria registros novos, para manter o histórico de preços.
-            Produto.objects.bulk_create(
+            produtos = [
                 Produto(
                     nome=r['nome'],
+                    categoria=classificar(r['nome']),
                     preco_atual=r['preco_atual'],
                     preco_original=r['preco_original'],
                     loja=r['loja'],
@@ -47,8 +49,10 @@ class Command(BaseCommand):
                     score=r['score'],
                 )
                 for r in resultados
-            )
-            self.stdout.write(f'{nomes[sigla]}: {len(resultados)} produtos gravados')
+            ]
+            Produto.objects.bulk_create(produtos)
+            pecas = sum(p.categoria == 'PECA' for p in produtos)
+            self.stdout.write(f'{nomes[sigla]}: {len(produtos)} produtos gravados, {pecas} deles peças avulsas')
 
         if falhas == len(loja):
             raise CommandError('Nenhuma loja pôde ser consultada.')

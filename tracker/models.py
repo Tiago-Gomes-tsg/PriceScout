@@ -9,7 +9,15 @@ class Produto(models.Model):
         ('AM', 'Amazon'),
     ]
 
+    CATEGORIAS_CHOICES = [
+        ('PECA', 'Peça avulsa'),
+        ('PC', 'PC montado'),
+        ('NOTEBOOK', 'Notebook'),
+        ('ACESSORIO', 'Acessório'),
+    ]
+
     nome = models.CharField(max_length=500)
+    categoria = models.CharField(max_length=10, choices=CATEGORIAS_CHOICES, default='PECA')
     preco_atual = models.DecimalField(max_digits=10, decimal_places=2)
     preco_original = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     loja = models.CharField(max_length=50, choices=LOJAS_CHOICES)
