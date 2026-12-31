@@ -1,0 +1,16 @@
+{% load static django_bootstrap5 %}<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}PriceScout{% endblock %}</title>
+  {% bootstrap_css %}
+  <link rel="stylesheet" href="{% static 'tracker/painel.css' %}">
+</head>
+<body>
+  <div class="pagina container py-4">
+    <header class="mb-3"><a class="marca" href="{% url 'painel' %}">PriceScout</a></header>
+    <main>{% block conteudo %}{% endblock %}</main>
+  </div>
+</body>
+</html>

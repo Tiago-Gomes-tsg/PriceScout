@@ -1,0 +1,30 @@
+{% extends 'tracker/base.html' %}
+
+{% block titulo %}{{ produto.nome }} | PriceScout{% endblock %}
+
+{% block conteudo %}
+<section class="etiqueta mb-3">
+  <div>
+    <h1 class="nome">{{ produto.nome }}</h1>
+    <p>{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y H:i" }}. <a class="text-reset" href="{{ produto.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a></p>
+    {% if produto.importado %}<p>Importado: inclui R$ {{ produto.imposto }} de imposto estimado</p>{% endif %}
+    {% if produto.frete_a_conferir %}<p>Frete não incluído: confira na loja</p>{% endif %}
+  </div>
+  <div class="preco"><small>R$</small> {{ produto.preco_atual }}</div>
+</section>
+
+<section class="quadro">
+  <h2 class="h5">Histórico de preços</h2>
+  {% if grafico %}
+  <p>O menor preço registrado foi R$ {{ menor.preco_atual }}, em {{ menor.data_coleta|date:"d/m/Y" }}.</p>
+  {{ grafico|safe }}
+  {% else %}
+  <p>Só há uma coleta deste anúncio. O gráfico aparece depois da próxima busca que o encontrar.</p>
+  {% endif %}
+  <table class="table mt-3 mb-0">
+    <thead><tr><th scope="col">Data</th><th scope="col" class="text-end">Preço</th></tr></thead>
+    <tbody>{% for coleta in coletas %}<tr><td>{{ coleta.data_coleta|date:"d/m/Y H:i" }}</td><td class="text-end">R$ {{ coleta.preco_atual }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+<p class="mt-3"><a href="{% url 'painel' %}">Voltar às ofertas</a></p>
+{% endblock %}

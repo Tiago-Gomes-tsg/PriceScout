@@ -1,0 +1,73 @@
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(fontes/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(fontes/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(fontes/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+
+:root {
+  --tinta: #17233f;
+  --apoio: #4a5468;
+  --linha: #d5dbe5;
+  --fundo: #eef1f6;
+  --etiqueta: #ffd21f;
+  --azul: #1d4ed8;
+}
+
+body { font-family: Barlow, system-ui, sans-serif; color: var(--tinta); background: var(--fundo); }
+.pagina { max-width: 1080px; }
+.marca { font: 700 1.75rem "Barlow Condensed", sans-serif; color: var(--tinta); text-decoration: none; }
+a { color: var(--azul); }
+:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.apoio { color: var(--apoio); }
+
+/* Etiqueta de gôndola: o menor preço da busca. */
+.etiqueta {
+  display: grid; grid-template-columns: 1fr auto; gap: 1rem 2rem; align-items: center;
+  background: var(--etiqueta); padding: 1.25rem 1.5rem; border-radius: 4px;
+}
+.etiqueta h1 { font-size: 1rem; font-weight: 600; margin: 0 0 .25rem; }
+.etiqueta .nome { font-size: 1.25rem; line-height: 1.3; font-weight: 600; color: var(--tinta); }
+.etiqueta p { margin: .25rem 0 0; }
+.etiqueta .preco { font-size: clamp(3rem, 9vw, 5.25rem); }
+
+.preco { font: 700 1.75rem/1 "Barlow Condensed", sans-serif; white-space: nowrap; }
+.preco small { font-size: .5em; font-weight: 700; }
+
+.filtros { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: .75rem 1rem; align-items: end; }
+.filtros label, .filtros legend { font-size: .9rem; font-weight: 600; margin-bottom: .25rem; }
+.filtros fieldset { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; align-items: center; }
+.filtros legend { float: left; width: auto; margin: 0; }
+.filtros fieldset label { font-weight: 400; font-size: 1rem; margin: 0; padding: .35rem 0; }
+.btn-buscar { background: var(--tinta); color: #fff; }
+.btn-buscar:hover { background: var(--azul); color: #fff; }
+
+.ofertas { list-style: none; margin: 0; padding: 0; background: #fff; border-radius: 4px; }
+.oferta {
+  display: grid; grid-template-columns: 72px 1fr 10rem 9rem; gap: .5rem 1.25rem; align-items: center;
+  padding: .9rem 1.25rem; border-bottom: 1px solid var(--linha);
+}
+.oferta:last-child { border-bottom: 0; }
+.oferta img { width: 72px; height: 72px; object-fit: contain; }
+.sem-foto { width: 72px; height: 72px; display: grid; place-items: center; text-align: center; font-size: .85rem; color: var(--apoio); background: var(--fundo); }
+.oferta .nome { color: var(--tinta); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.oferta .nome:hover { text-decoration: underline; }
+.oferta .valor { text-align: right; }
+.antes { color: var(--apoio); font-size: .9rem; }
+
+.vazio { background: #fff; border-radius: 4px; padding: 2.5rem 1.5rem; }
+.vazio code { color: var(--tinta); background: var(--fundo); padding: .4rem .6rem; display: inline-block; }
+.quadro { background: #fff; border-radius: 4px; padding: 1.25rem; }
+
+@media (max-width: 767px) {
+  .filtros { grid-template-columns: 1fr 1fr; }
+  .filtros .campo-q, .filtros .campo-botao { grid-column: 1 / -1; }
+  .btn-buscar { width: 100%; }
+  .etiqueta { grid-template-columns: 1fr; }
+  .oferta { grid-template-columns: 56px 1fr auto; padding: .9rem 1rem; }
+  .oferta img, .sem-foto { width: 56px; height: 56px; grid-row: span 2; align-self: start; }
+  .oferta .info { grid-column: 2 / -1; }
+  .oferta .valor { grid-column: 2; text-align: left; }
+}
+
+.fotos { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: 1.5rem; }
+.aviso { background: #fff; border-left: 4px solid var(--azul); padding: .75rem 1rem; }
+.filtros .separado { border-left: 1px solid var(--linha); padding-left: 1.25rem; }
+@media (max-width: 767px) { .filtros .separado { border-left: 0; padding-left: 0; } }

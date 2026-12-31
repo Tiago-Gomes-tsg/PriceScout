@@ -1,0 +1,84 @@
+{% extends 'tracker/base.html' %}
+
+{% block conteudo %}
+{% for mensagem in messages %}<p class="aviso" role="status">{{ mensagem }}</p>{% endfor %}
+{% for pausa in pausas %}<p class="aviso">{{ pausa.nome }} está em pausa até {{ pausa.ate|date:"d/m H:i" }}, porque {{ pausa.motivo }}. Os preços já gravados continuam na lista.</p>{% endfor %}
+{% if banco_vazio %}
+<section class="vazio">
+  <h1 class="h4">Nenhum preço gravado ainda</h1>
+  <p>Faça a primeira busca no terminal, na pasta do projeto, e recarregue esta página:</p>
+  <code>python manage.py buscar_precos "rtx 4060"</code>
+</section>
+{% else %}
+
+{% if melhor %}
+<section class="etiqueta mb-3">
+  <div>
+    <h1>Menor preço</h1>
+    <a class="nome" href="{% url 'historico' melhor.pk %}">{{ melhor.nome }}</a>
+    <p>{{ melhor.get_loja_display }}, visto em {{ melhor.data_coleta|date:"d/m/Y" }}. <a class="text-reset" href="{{ melhor.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a></p>
+    {% if melhor.importado %}<p>Importado: inclui R$ {{ melhor.imposto }} de imposto estimado</p>{% endif %}
+  </div>
+  <div class="preco"><small>R$</small> {{ melhor.preco_atual }}</div>
+</section>
+{% endif %}
+
+<form class="filtros mb-3" method="get">
+  <div class="campo-q"><label for="id_q">Produto</label><input class="form-control" type="search" name="q" id="id_q" value="{{ form.q.value }}" placeholder="Ex.: rtx 4060"></div>
+  {% for campo in form %}{% if campo.name != 'q' and campo.name != 'loja' and campo.name != 'nacional' %}
+  <div>
+    <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+    <select class="form-select" name="{{ campo.name }}" id="{{ campo.id_for_label }}">
+      {% for valor, texto in campo.field.choices %}<option value="{{ valor }}"{% if valor == campo.value %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}{% endfor %}
+  <div class="campo-botao"><button class="btn btn-buscar" type="submit">Filtrar</button></div>
+  <fieldset>
+    <legend>Lojas</legend>
+    {% for opcao in form.loja %}<label>{{ opcao.tag }} {{ opcao.choice_label }}</label>{% endfor %}
+    <label class="separado">{{ form.nacional }} {{ form.nacional.label }}</label>
+  </fieldset>
+</form>
+
+{% if pagina.object_list %}
+<p class="apoio mb-2">{{ pagina.paginator.count }} anúncio{{ pagina.paginator.count|pluralize }}</p>
+<ul class="ofertas">
+  {% for produto in pagina %}
+  <li class="oferta">
+    {% if produto.imagem %}<img src="{% url 'foto' produto.pk %}" alt="" loading="lazy" onerror="this.outerHTML='&lt;span class=sem-foto&gt;Sem foto&lt;/span&gt;'">{% else %}<span class="sem-foto">Sem foto</span>{% endif %}
+    <div class="info">
+      <a class="nome" href="{% url 'historico' produto.pk %}">{{ produto.nome }}</a>
+      <div class="apoio">{{ produto.get_loja_display }}, visto em {{ produto.data_coleta|date:"d/m/Y" }}</div>
+      {% if produto.importado %}<div class="apoio">Importado: inclui R$ {{ produto.imposto }} de imposto estimado</div>{% endif %}
+      {% if produto.frete_a_conferir %}<div class="apoio">Frete não incluído: confira na loja</div>{% endif %}
+    </div>
+    <div class="valor">
+      <div class="preco"><small>R$</small> {{ produto.preco_atual }}</div>
+      {% if produto.desconto %}<div class="antes"><s>R$ {{ produto.preco_original }}</s><br>{{ produto.desconto }}% de desconto</div>{% endif %}
+    </div>
+    <a class="btn btn-outline-dark btn-sm" href="{{ produto.link }}" target="_blank" rel="noopener noreferrer">Ver na loja</a>
+  </li>
+  {% endfor %}
+</ul>
+{% if pagina.has_other_pages %}
+<nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Páginas">
+  {% if pagina.has_previous %}<a href="?{% if parametros %}{{ parametros }}&amp;{% endif %}page={{ pagina.previous_page_number }}">Página anterior</a>{% else %}<span></span>{% endif %}
+  <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+  {% if pagina.has_next %}<a href="?{% if parametros %}{{ parametros }}&amp;{% endif %}page={{ pagina.next_page_number }}">Próxima página</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<section class="vazio">
+  <h1 class="h4">Nenhum anúncio com esses filtros</h1>
+  <p>Tente outra categoria, um período maior ou menos palavras.</p>
+  <a href="{% url 'painel' %}">Limpar filtros</a>
+</section>
+{% endif %}
+{% endif %}
+<form class="fotos" method="post" action="{% url 'limpar_fotos' %}">
+  {% csrf_token %}
+  <span class="apoio">Fotos guardadas neste computador{% if espaco_fotos %}: {{ espaco_fotos|filesizeformat }}{% endif %}</span>
+  <button class="btn btn-outline-dark btn-sm" type="submit">Limpar fotos</button>
+</form>
+{% endblock %}
